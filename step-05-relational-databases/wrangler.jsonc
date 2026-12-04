@@ -1,0 +1,56 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Each step deploys as its own Worker, so earlier steps stay live while they are graded.
+	"name": "learn-mcp-step-05",
+	"main": "src/index.ts",
+	// No nodejs_compat flag: Node.js compatibility is on by default for dates from 2026-08-04.
+	// Set to the newest date the installed runtime (workerd 1.20261201) supports;
+	// a date ahead of the runtime, or of today in UTC, is rejected as "in the future".
+	"compatibility_date": "2026-12-01",
+	// Bundling workaround. Better Auth loads some modules with import(), which
+	// makes esbuild wrap zod in a lazy initializer. The MCP SDK imports zod as
+	// "zod/v4" and esbuild forgets to run that initializer first, so the Worker
+	// crashes at startup ("ZodLazy is not a constructor"). In zod 4, "zod/v4" and
+	// "zod" are the same API, so point "zod/v4" at zod's own ES module entry
+	// (not the bare name "zod", which resolves to a second, CommonJS copy).
+	// Remove this once `wrangler dev` without it starts cleanly.
+	"alias": {
+		"zod/v4": "./node_modules/zod/index.js"
+	},
+	// Serve on <name>.<subdomain>.workers.dev only. Preview URLs would serve the
+	// same Worker on other hostnames, where sign-in can't work: tokens are
+	// issued for the single URL in BETTER_AUTH_URL.
+	"workers_dev": true,
+	"preview_urls": false,
+	// Keep Workers Logs on so you can see requests and errors in the Cloudflare dashboard.
+	"observability": {
+		"enabled": true
+	},
+	// Plain settings (not secrets). BETTER_AUTH_URL is this Worker's public URL,
+	// with no trailing slash: tokens are issued by <url>/api/auth for <url>/mcp.
+	// This is the deployed URL. `wrangler dev` overrides it with the localhost
+	// value in .dev.vars, and the tests set it in vitest.config.ts.
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-05.osaid-mcpserver.workers.dev"
+	},
+	// The business data (sales) lives in Neon Postgres, not in a binding here.
+	// The Worker reaches it with the DATABASE_URL secret:
+	//   npx wrangler secret put DATABASE_URL   (the step-05 branch's pooled connection string)
+	// Locally it comes from .dev.vars (the step-05-dev branch).
+	//
+	// Better Auth's database: users, sessions, OAuth clients and tokens, signing
+	// keys, companies (organizations) and memberships. D1 holds auth data only.
+	// Step 5 has its own, so it never changes the users step 4 is graded on.
+	// The id comes from:
+	//   npx wrangler d1 create learn-mcp-step-05-auth
+	// Schema changes are numbered SQL files in migrations/, applied with:
+	//   npx wrangler d1 migrations apply learn-mcp-step-05-auth --local   (then --remote)
+	"d1_databases": [
+		{
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-05-auth",
+			"database_id": "19218309-3fd1-4625-aad5-8886b78ae3f8",
+			"migrations_dir": "migrations"
+		}
+	]
+}

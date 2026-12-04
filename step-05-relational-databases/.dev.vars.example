@@ -1,0 +1,19 @@
+# Local secrets for `wrangler dev`. Copy this file to .dev.vars (never commit .dev.vars).
+# In production, set each one with: npx wrangler secret put <NAME>
+
+# Signs Better Auth's cookies and the signed authorization request between the
+# sign-in pages. Use a long random value, different locally and in production:
+#   node -e "console.log(crypto.randomBytes(32).toString('base64url'))"
+BETTER_AUTH_SECRET=replace-with-a-long-random-value
+
+# The deployed URL lives in wrangler.jsonc; locally, sign-in must point at wrangler dev.
+BETTER_AUTH_URL=http://localhost:8787
+
+# Neon: use your step-05-dev branch locally (never the step-05 branch the
+# deployed Worker uses). Get them with:
+#   npx neonctl connection-string step-05-dev --pooled   (for DATABASE_URL)
+#   npx neonctl connection-string step-05-dev            (for MIGRATION_DATABASE_URL)
+# Pooled connection string, used by the Worker:
+DATABASE_URL=postgresql://user:password@ep-example-pooler.region.aws.neon.tech/neondb?sslmode=require
+# Direct (unpooled) connection string, used by the migration script:
+MIGRATION_DATABASE_URL=postgresql://user:password@ep-example.region.aws.neon.tech/neondb?sslmode=require
