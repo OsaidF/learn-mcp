@@ -1,0 +1,2 @@
+# Local secrets for `wrangler dev`. Copy this file to .dev.vars (never commit .dev.vars).
+# Step 01 needs no secrets yet; later steps add placeholders here.
