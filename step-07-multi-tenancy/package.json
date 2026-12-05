@@ -1,0 +1,39 @@
+{
+  "name": "learn-mcp-step-07",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "deploy": "wrangler deploy",
+    "typecheck": "wrangler types && tsc",
+    "db:migrate": "node --env-file=.env scripts/migrate.ts",
+    "db:status": "node --env-file=.env scripts/migrate.ts --status",
+    "db:migrate:all": "node --env-file=.env scripts/migrate-all.ts",
+    "db:status:all": "node --env-file=.env scripts/migrate-all.ts --status",
+    "db:anomalies": "node --env-file=.env scripts/show-anomalies.ts",
+    "db:seed": "node --env-file=.env scripts/seed-my-company.ts",
+    "db:connector-login": "node --env-file=.env scripts/connector-login.ts",
+    "tenant:set-tier": "node scripts/set-tenant-tier.ts"
+  },
+  "dependencies": {
+    "@better-auth/cimd": "1.7.29",
+    "@better-auth/mcp": "1.7.29",
+    "@better-auth/oauth-provider": "1.7.29",
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "0.34.1",
+    "better-auth": "1.7.29",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.3",
+    "@types/node": "26.6.11",
+    "@types/pg": "8.23.1",
+    "auth": "1.7.29",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.0"
+  }
+}

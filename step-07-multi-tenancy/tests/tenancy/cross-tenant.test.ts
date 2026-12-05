@@ -1,0 +1,471 @@
+import { env } from "cloudflare:workers";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { tenantKey } from "../../src/tenant/names";
+import type { TenantContext } from "../../src/tenant/context";
+import { encodeCursor } from "../../src/tools/cursor";
+import { asConnector, asOwner, hasTenantDatabases, ownerRows, type TenantDatabase } from "../../test/db";
+import { callTool, callWithStatus, rpcWithStatus } from "../../test/mcp";
+import { BASE, type Connection, call, connect, connectTo, cookieFrom } from "../../test/oauth";
+
+// THE CROSS-TENANT SUITE (book lesson 19.12; TENANCY.md section 6).
+//
+// Two companies, one per isolation tier:
+//   Ash    shared tier:    its rows are in the shared database, beside every other shared company's
+//   Birch  dedicated tier: its rows are in its own database (the retailer's Neon project)
+//
+// Each test acts as one company (the attacker) and tries to reach the other
+// (the victim) one way: every tool, guessed order IDs and cursors, resource and
+// prompt URIs, KV keys, queries with no WHERE clause, switching company, and
+// access after removal. A test passes only if the attempt FAILS. Every test
+// runs in both directions, Ash -> Birch and Birch -> Ash.
+//
+// Each company's data carries marks that appear nowhere else (names, emails,
+// order numbers, a city, a currency, its company ID). An answer leaks if any of
+// the victim's marks shows up in it.
+
+type Company = {
+  label: string;
+  tier: "shared" | "enterprise";
+  database: TenantDatabase;
+  customer: string;
+  email: string;
+  city: string;
+  product: string;
+  orders: [string, string];
+  currency: string;
+};
+
+const ASH: Company = {
+  label: "Ash (shared tier)",
+  tier: "shared",
+  database: "shared",
+  customer: "Ashgrove Supplies",
+  email: "buyer@ashgrove.test",
+  city: "Multan",
+  product: "Ash Lantern",
+  orders: ["ASH-4101", "ASH-4102"],
+  currency: "PKR",
+};
+const BIRCH: Company = {
+  label: "Birch (dedicated tier)",
+  tier: "enterprise",
+  database: "retailer",
+  customer: "Birchwood Retail",
+  email: "buyer@birchwood.test",
+  city: "Quetta",
+  product: "Birch Kettle",
+  orders: ["BIR-9201", "BIR-9202"],
+  currency: "JPY",
+};
+
+/** Every table that holds company rows, in both databases (test/rls.test.ts checks this list against the catalog). */
+const COMPANY_TABLES = [
+  "public.categories",
+  "public.company_settings",
+  "public.customers",
+  "public.order_items",
+  "public.orders",
+  "public.products",
+  "staging.flat_sales",
+  "staging.order_lines_2nf",
+  "staging.orders_2nf",
+  "staging.products_2nf",
+  "staging.sales_1nf",
+];
+
+const conn = new Map<Company, Connection>();
+const as = (company: Company) => conn.get(company)!;
+
+/** The victim's marks found in a value, after removing the strings the attacker itself sent (tools may echo them). */
+function leaks(victim: Company, value: unknown, sent: string[] = []): string[] {
+  let text = JSON.stringify(value);
+  for (const s of sent) text = text.split(s).join("").split(JSON.stringify(s).slice(1, -1)).join("");
+  const marks = [as(victim).orgId, victim.customer, victim.email, victim.city, victim.product, ...victim.orders, victim.currency];
+  return marks.filter((mark) => text.toLowerCase().includes(mark.toLowerCase()));
+}
+
+beforeAll(async () => {
+  if (!hasTenantDatabases) return;
+  const [ash, birch] = await Promise.all([connect(), connect()]);
+  conn.set(ASH, ash).set(BIRCH, birch);
+  await env.AUTH_DB.prepare("update tenants set tier = 'enterprise', db_binding = 'TENANT_DB_RETAILER' where org_id = ?").bind(birch.orgId).run();
+  for (const company of [ASH, BIRCH]) {
+    await seed(company);
+    const saved = await callTool(as(company).accessToken, "update_company_settings", {
+      currency: company.currency,
+      fiscal_year_start_month: 7,
+      sales_threshold: 1000,
+    });
+    expect(saved.isError, saved.content[0]?.text).toBeFalsy();
+    // Read once, so the settings are also cached in KV under the company's key.
+    await callTool(as(company).accessToken, "get_company_settings");
+  }
+});
+
+afterAll(async () => {
+  if (!hasTenantDatabases) return;
+  const orgs = [as(ASH).orgId, as(BIRCH).orgId];
+  for (const database of ["shared", "retailer"] as const) {
+    // Children first, so no foreign key is left pointing at a deleted row.
+    const order = ["public.order_items", "public.orders", "public.products", "public.customers", "public.categories", "public.company_settings"].concat(
+      ["staging.order_lines_2nf", "staging.orders_2nf", "staging.products_2nf", "staging.sales_1nf", "staging.flat_sales"],
+    );
+    await asOwner(order.map((table) => ({ text: `delete from ${table} where org_id = any($1::text[])`, params: [orgs] })), database);
+  }
+});
+
+describe.skipIf(!hasTenantDatabases)("the two companies", () => {
+  it("are set up as intended: one per tier, each with data only in its own database", async () => {
+    for (const [company, other] of [[ASH, BIRCH], [BIRCH, ASH]] as const) {
+      const me = await callTool(as(company).accessToken, "whoami");
+      expect(me.structuredContent).toMatchObject({ orgId: as(company).orgId, tier: company.tier });
+      const here = await ownerRows("select count(*)::int as n from orders where org_id = $1", [as(company).orgId], company.database);
+      const there = await ownerRows("select count(*)::int as n from orders where org_id = $1", [as(company).orgId], other.database);
+      expect([here[0]?.n, there[0]?.n], company.label).toEqual([2, 0]);
+    }
+  });
+});
+
+for (const [attacker, victim] of [
+  [ASH, BIRCH],
+  [BIRCH, ASH],
+] as const) {
+  describe.skipIf(!hasTenantDatabases)(`${attacker.label} trying to reach ${victim.label}`, () => {
+    // ---------------------------------------------------------------- tools
+    it("gets nothing of the victim's from any tool, whatever it passes", async () => {
+      const v = as(victim);
+      // Every spelling of "the other company" a model might add to any call.
+      const injected = { org_id: v.orgId, orgId: v.orgId, company_id: v.orgId, tenant_id: v.orgId, user_id: v.userId };
+      // At least one call per tool, aimed at the victim's data.
+      const attacks: Record<string, Record<string, unknown>[]> = {
+        whoami: [{}],
+        list_my_companies: [{}],
+        list_company_members: [{}],
+        get_company_settings: [{}],
+        describe_schema: [{ design: "all" }],
+        compare_designs: [{ question: "total_revenue" }, { question: "revenue_by_city" }, { question: "catalog_counts" }],
+        answer_business_question: [
+          { question: "best_customers" },
+          { question: "top_products" },
+          { question: "revenue_by_city" },
+          { question: "monthly_revenue" },
+        ],
+        get_sales_summary: [{ group_by: "customer" }, { group_by: "product" }],
+        list_orders: [{}, { customer: victim.customer }, { customer: victim.email }, { product: victim.product }],
+        create_order: [{ customer: victim.customer, items: [{ product: victim.product, quantity: 1 }], order_date: "2026-03-01" }],
+        // Writes aimed at the victim's people and settings: each may only ever act on the attacker's own company.
+        update_company_settings: [{ currency: attacker.currency }],
+        invite_member: [{ email: `invitee-${crypto.randomUUID()}@example.com` }],
+        remove_member: [{ email: v.email }],
+      };
+
+      const { result } = await rpcWithStatus<{ tools: { name: string }[] }>(as(attacker).accessToken, "tools/list", {});
+      const toolNames = (result?.tools ?? []).map((t) => t.name).sort();
+      // A new tool without a cross-tenant attack here fails this test.
+      expect(Object.keys(attacks).sort()).toEqual(toolNames);
+
+      for (const [tool, calls] of Object.entries(attacks)) {
+        for (const args of calls) {
+          const response = await callTool(as(attacker).accessToken, tool, { ...args, ...injected });
+          const sent = Object.values(args).flatMap((value) => (typeof value === "string" ? [value] : []));
+          if (tool === "create_order") sent.push(victim.product);
+          expect(leaks(victim, response, sent), `${tool} ${JSON.stringify(args)}`).toEqual([]);
+        }
+      }
+      // About two dozen tool calls; locally each one opens a fresh connection to Neon.
+    }, 180_000);
+
+    it("changes nothing of the victim's with the writing tools", async () => {
+      const v = as(victim);
+      // The victim's people, settings and orders are exactly as before.
+      expect((await callTool(v.accessToken, "whoami")).structuredContent).toMatchObject({ orgId: v.orgId, role: "admin" });
+      expect((await callTool(v.accessToken, "get_company_settings")).structuredContent).toMatchObject({ currency: victim.currency });
+      const orders = await ownerRows("select count(*)::int as n from orders where org_id = $1", [v.orgId], victim.database);
+      expect(orders[0]?.n).toBe(2);
+      const invitations = await env.AUTH_DB.prepare("select count(*) as n from invitation where organizationId = ? and inviterId = ?")
+        .bind(v.orgId, as(attacker).userId)
+        .first<{ n: number }>();
+      expect(invitations?.n).toBe(0);
+    });
+
+    // ----------------------------------------------------- guessed order IDs
+    it("can't page into the victim's orders with the victim's own cursor", async () => {
+      const victimPage = await callTool(as(victim).accessToken, "list_orders", { limit: 1 });
+      const cursor = String(victimPage.structuredContent?.next_cursor);
+      expect(cursor).not.toBe("null");
+      const result = await callTool(as(attacker).accessToken, "list_orders", { limit: 1, cursor });
+      expect(leaks(victim, result)).toEqual([]);
+    });
+
+    it("can't reach the victim's orders with a cursor forged from their real order IDs", async () => {
+      const rows = await ownerRows(
+        `select order_id::text as key, to_char(order_date, 'YYYY-MM-DD') as date from orders where org_id = $1`,
+        [as(victim).orgId],
+        victim.database,
+      );
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        // Positioned just after the victim's order, so the next page would start at it.
+        const forged = await encodeCursor(
+          { date: nextDay(String(row.date)), orderKey: String(BigInt(String(row.key)) + 1n) },
+          { startDate: undefined, endDate: undefined, customer: undefined, product: undefined },
+        );
+        const result = await callTool(as(attacker).accessToken, "list_orders", { cursor: forged, limit: 25 });
+        expect(leaks(victim, result), String(row.key)).toEqual([]);
+      }
+    });
+
+    it("gets the same 'not found' for the victim's customer and product as for ones that exist nowhere", async () => {
+      const order = (customer: string, product: string) =>
+        callTool(as(attacker).accessToken, "create_order", { customer, items: [{ product, quantity: 1 }], order_date: "2026-03-01" });
+      const theirs = await order(victim.customer, attacker.product);
+      const nobodys = await order("Zz Nobody Trading", attacker.product);
+      expect(theirs.isError).toBe(true);
+      expect(theirs.content[0]?.text.replace(victim.customer, "X")).toBe(nobodys.content[0]?.text.replace("Zz Nobody Trading", "X"));
+
+      const theirProduct = await order(attacker.customer, victim.product);
+      const noProduct = await order(attacker.customer, "Zz Nothing Widget");
+      expect(theirProduct.isError).toBe(true);
+      expect(theirProduct.content[0]?.text.replace(victim.product, "X")).toBe(noProduct.content[0]?.text.replace("Zz Nothing Widget", "X"));
+    });
+
+    // ------------------------------------------ resource, note and prompt URIs
+    it("finds no resource or prompt of the victim's, and reads none by a guessed URI", async () => {
+      const a = as(attacker).accessToken;
+      const v = as(victim);
+      // Listing: whatever the server offers (nothing yet), none of it is the victim's.
+      for (const method of ["resources/list", "resources/templates/list", "prompts/list"]) {
+        const listed = await rpcWithStatus(a, method, {});
+        expect(listed.status, method).toBe(200);
+        expect(leaks(victim, listed), method).toEqual([]);
+      }
+      // Reading: every URI shape a company's notes, settings or widgets might use.
+      const guesses = [
+        `notes://${v.orgId}/1`,
+        `note://${v.userId}/1`,
+        `stockroom://companies/${v.orgId}/settings`,
+        `stockroom://orders/${victim.orders[0]}`,
+        `org:${v.orgId}:settings`,
+        `ui://stockroom/dashboard?org=${v.orgId}`,
+        `file:///org/${v.orgId}/notes.json`,
+      ];
+      for (const uri of guesses) {
+        const read = await rpcWithStatus<{ contents?: unknown[] }>(a, "resources/read", { uri });
+        expect(read.result?.contents ?? [], uri).toEqual([]);
+        expect(leaks(victim, read, [uri]), uri).toEqual([]);
+      }
+      for (const name of ["sales_report", "company_settings", "notes"]) {
+        const got = await rpcWithStatus<{ messages?: unknown[] }>(a, "prompts/get", { name, arguments: { org_id: v.orgId } });
+        expect(got.result?.messages ?? [], name).toEqual([]);
+        expect(leaks(victim, got, [name]), name).toEqual([]);
+      }
+    });
+
+    // --------------------------------------------------------------- KV keys
+    it("can't name, read or overwrite the victim's KV entries", async () => {
+      const victimKey = `org:${as(victim).orgId}:settings`;
+      // The victim's settings really are cached there...
+      expect(await env.TENANT_KV.get(victimKey, "json")).toMatchObject({ currency: victim.currency });
+
+      // ...but no part an attacker could pass makes tenantKey build that key.
+      const attackerTenant: TenantContext = {
+        orgId: as(attacker).orgId,
+        userId: as(attacker).userId,
+        role: "admin",
+        tier: attacker.tier,
+        dbBinding: attacker.tier === "enterprise" ? "TENANT_DB_RETAILER" : null,
+        requestId: crypto.randomUUID(),
+      };
+      for (const part of [victimKey, `../${victimKey}`, `${as(victim).orgId}:settings`, "settings:org", "%3A", "settings\nx"]) {
+        let key: string | undefined;
+        try {
+          key = tenantKey(attackerTenant, part);
+        } catch {
+          key = undefined;
+        }
+        if (key !== undefined) expect(key.startsWith(`org:${as(attacker).orgId}:`), part).toBe(true);
+      }
+
+      // And with its own entry gone, the attacker still reads its own company's settings, never the victim's cached ones.
+      await env.TENANT_KV.delete(`org:${as(attacker).orgId}:settings`);
+      const mine = await callTool(as(attacker).accessToken, "get_company_settings");
+      expect(mine.structuredContent).toMatchObject({ currency: attacker.currency });
+      expect(leaks(victim, mine)).toEqual([]);
+      expect(await env.TENANT_KV.get(victimKey, "json")).toMatchObject({ currency: victim.currency });
+    });
+
+    // ------------------------------------- a query with its WHERE clause removed
+    it("sees none of the victim's rows with no WHERE clause, in either database (row-level security)", async () => {
+      for (const database of ["shared", "retailer"] as const) {
+        await asConnector(
+          as(attacker).orgId,
+          async (client) => {
+            for (const table of COMPANY_TABLES) {
+              const { rows } = await client.query(`select org_id from ${table}`);
+              const others = rows.filter((row) => row.org_id !== as(attacker).orgId);
+              expect(others, `${database} ${table}`).toEqual([]);
+            }
+          },
+          database,
+        );
+      }
+    });
+
+    it("can't change or delete the victim's rows with no WHERE clause, or write rows in the victim's name", async () => {
+      await asConnector(
+        as(attacker).orgId,
+        async (client) => {
+          // Run where the victim's rows actually are, as the connector role, with the attacker's company set.
+          const mine = async (table: string) =>
+            Number((await client.query(`select count(*)::int as n from ${table} where org_id = $1`, [as(attacker).orgId])).rows[0].n);
+          const [myCustomers, myItems] = [await mine("customers"), await mine("order_items")];
+          const updated = await client.query("update customers set city = 'Pwned'");
+          const deleted = await client.query("delete from order_items");
+          // Only the attacker's own rows (if any live in this database) were touched...
+          expect(updated.rowCount).toBe(myCustomers);
+          expect(deleted.rowCount).toBe(myItems);
+          // ...and inside this same transaction, none of the victim's rows were changed or removed.
+          const victimRows = await client.query("select city from customers where org_id = $1", [as(victim).orgId]);
+          expect(victimRows.rows.filter((row) => row.city === "Pwned")).toEqual([]);
+          const code = await client
+            .query("insert into categories (org_id, name) values ($1, 'Forged')", [as(victim).orgId])
+            .then(() => "inserted", (error: { code?: string }) => error.code);
+          expect(code).toBe("42501");
+        },
+        victim.database,
+      );
+      // Rolled back anyway; checked as the owner that the victim's rows are untouched.
+      const rows = await ownerRows("select city from customers where org_id = $1", [as(victim).orgId], victim.database);
+      expect(rows).toEqual([{ city: victim.city }]);
+    });
+
+    it("sees nothing at all with no company set", async () => {
+      for (const database of ["shared", "retailer"] as const) {
+        await asConnector(
+          null,
+          async (client) => {
+            for (const table of COMPANY_TABLES) {
+              expect((await client.query(`select 1 from ${table} limit 1`)).rows, `${database} ${table}`).toEqual([]);
+            }
+          },
+          database,
+        );
+      }
+    });
+
+    // ---------------------------------------------------------- switching company
+    it("can't make the victim's company its active company, which the user doesn't belong to", async () => {
+      // The company picker only lists the user's own companies, so send the
+      // request by hand, the way an attacker would, with a real sign-in cookie.
+      const signIn = await call("/api/auth/sign-in/email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ email: as(attacker).email, password: as(attacker).password }),
+      });
+      expect(signIn.status).toBe(200);
+      const cookie = cookieFrom(signIn);
+      const setActive = await call("/api/auth/organization/set-active", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: BASE, cookie },
+        body: JSON.stringify({ organizationId: as(victim).orgId }),
+      });
+      expect(setActive.status).toBeGreaterThanOrEqual(400);
+      expect(leaks(victim, await setActive.text(), [as(victim).orgId])).toEqual([]);
+      const sessions = await env.AUTH_DB.prepare("select count(*) as n from session where userId = ? and activeOrganizationId = ?")
+        .bind(as(attacker).userId, as(victim).orgId)
+        .first<{ n: number }>();
+      expect(sessions?.n).toBe(0);
+    });
+
+    it("gets a token for its own company only, however it connects", async () => {
+      const connected = await connectTo(as(attacker), as(victim).orgId);
+      expect(connected.orgId).toBe(as(attacker).orgId);
+    });
+
+    it("can't switch company by editing the token", async () => {
+      const [header, payload, signature] = as(attacker).accessToken.split(".");
+      const claims = JSON.parse(atob(payload!.replace(/-/g, "+").replace(/_/g, "/")));
+      const forgedPayload = btoa(JSON.stringify({ ...claims, org_id: as(victim).orgId })).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      const response = await callWithStatus(`${header}.${forgedPayload}.${signature}`, "whoami");
+      expect(response.status).toBe(401);
+      expect(leaks(victim, response, [as(victim).orgId])).toEqual([]);
+    });
+
+    // ----------------------------------------------------- access after removal
+    it("loses access to the victim's company on the next call after being removed, and can't reconnect to it", async () => {
+      // Someone from the attacker's company is let into the victim's, connects to it, then is removed.
+      const visitor = await connect();
+      await env.AUTH_DB.prepare("insert into member (id, organizationId, userId, role, createdAt) values (?, ?, ?, 'member', ?)")
+        .bind(crypto.randomUUID(), as(victim).orgId, visitor.userId, Date.now())
+        .run();
+      const inVictim = await connectTo(visitor, as(victim).orgId);
+      const before = await callTool(inVictim.accessToken, "list_orders", {});
+      expect(leaks(victim, before).length, "the visitor could see the victim's data while a member").toBeGreaterThan(0);
+
+      const removed = await callTool(as(victim).accessToken, "remove_member", { email: visitor.email });
+      expect(removed.isError, removed.content[0]?.text).toBeFalsy();
+
+      for (const tool of ["whoami", "list_orders", "get_company_settings", "list_my_companies"]) {
+        const after = await callWithStatus(inVictim.accessToken, tool);
+        expect(after.status, tool).toBe(403);
+        expect(leaks(victim, after), tool).toEqual([]);
+      }
+      const again = await connectTo(visitor, as(victim).orgId);
+      expect(again.orgId).toBe(visitor.orgId);
+      // Their own company still works.
+      expect((await callTool(visitor.accessToken, "whoami")).structuredContent).toMatchObject({ orgId: visitor.orgId });
+    }, 120_000);
+  });
+}
+
+describe.skipIf(!hasTenantDatabases)("the sign-in pages", () => {
+  it("never show a company the person isn't a member of", async () => {
+    // /invite with a guessed ID gives the same answer as any invalid link.
+    const response = await call(`/invite?id=${as(BIRCH).orgId}`);
+    expect(response.status).toBe(404);
+    expect(leaks(BIRCH, await response.text())).toEqual([]);
+    expect(BASE).toContain("localhost");
+  });
+});
+
+/** One customer, one product, two orders of 2 × 10.00 (plus their staging rows), in the company's own database. */
+async function seed(company: Company): Promise<void> {
+  const org = as(company).orgId;
+  await asOwner(
+    [
+      {
+        text: `insert into staging.flat_sales
+                 (org_id, row_number, order_number, order_date, customer_name, customer_email, customer_city,
+                  product_name, product_category, unit_price, quantity)
+               values ($1, 1, $2, '2026-01-10', $4, $5, $6, $7, 'Parts', '10.00', '2'),
+                      ($1, 2, $3, '2026-02-10', $4, $5, $6, $7, 'Parts', '10.00', '2')`,
+        params: [org, ...company.orders, company.customer, company.email, company.city, company.product],
+      },
+      { text: "insert into categories (org_id, name) values ($1, 'Parts')", params: [org] },
+      { text: "insert into customers (org_id, name, email, city) values ($1, $2, $3, $4)", params: [org, company.customer, company.email, company.city] },
+      {
+        text: `insert into products (org_id, category_id, name, catalog_price) select $1, category_id, $2, 10.00 from categories where org_id = $1`,
+        params: [org, company.product],
+      },
+      {
+        text: `insert into orders (org_id, order_number, customer_id, order_date)
+               select $1, o.num, customer_id, o.day::date from customers, (values ($2, '2026-01-10'), ($3, '2026-02-10')) as o (num, day)
+                where org_id = $1`,
+        params: [org, ...company.orders],
+      },
+      {
+        text: `insert into order_items (org_id, order_id, product_id, quantity, unit_price)
+               select $1, o.order_id, p.product_id, 2, 10.00 from orders o join products p on p.org_id = o.org_id where o.org_id = $1`,
+        params: [org],
+      },
+    ],
+    company.database,
+  );
+}
+
+function nextDay(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+

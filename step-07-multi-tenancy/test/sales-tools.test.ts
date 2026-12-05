@@ -1,0 +1,94 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { callTool, rpc } from "./mcp";
+import { type Connection, connect } from "./oauth";
+
+// The shape of the tool surface, which needs no database: which tools exist,
+// which of them write, and that none of them can be handed SQL or an ID.
+
+type Tool = {
+  name: string;
+  description: string;
+  inputSchema: { properties?: Record<string, { enum?: string[] }> };
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+};
+
+let user: Connection;
+let tools: Tool[];
+
+beforeAll(async () => {
+  user = await connect();
+  const { result } = await rpc<{ tools: Tool[] }>(user.accessToken, "tools/list", {});
+  tools = result?.tools ?? [];
+});
+
+describe("the sales tools", () => {
+  it("replace the notes tools", () => {
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      "answer_business_question",
+      "compare_designs",
+      "create_order",
+      "describe_schema",
+      "get_company_settings",
+      "get_sales_summary",
+      "invite_member",
+      "list_company_members",
+      "list_my_companies",
+      "list_orders",
+      "remove_member",
+      "update_company_settings",
+      "whoami",
+    ]);
+  });
+
+  it("are all read-only, except create_order and the admin-only company tools", () => {
+    // The writers' annotations are checked in their own tests (here for
+    // create_order, in tests/tenancy/company-tools.test.ts for the others).
+    const writers = ["create_order", "update_company_settings", "invite_member", "remove_member"];
+    for (const tool of tools.filter((t) => !writers.includes(t.name))) {
+      expect(tool.annotations?.readOnlyHint, tool.name).toBe(true);
+      expect(tool.annotations?.destructiveHint, tool.name).toBe(false);
+    }
+  });
+
+  it("mark create_order as a write that adds, and isn't safe to repeat", () => {
+    const createOrder = tools.find((t) => t.name === "create_order");
+    expect(createOrder?.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    });
+  });
+
+  it("take no SQL, table, company or user from the model", () => {
+    for (const tool of tools) {
+      const inputs = Object.keys(tool.inputSchema.properties ?? {});
+      for (const input of inputs) expect(input, tool.name).not.toMatch(/sql|query|table|org|company|user/i);
+    }
+  });
+
+  it("offer exactly ten named business questions", () => {
+    const question = tools.find((t) => t.name === "answer_business_question")?.inputSchema.properties?.question;
+    expect(question?.enum).toHaveLength(10);
+    expect(question?.enum).toEqual(expect.arrayContaining(["monthly_revenue", "top_products"]));
+  });
+
+  it("refuse a question that isn't on the list", async () => {
+    const { result, error } = await rpc<{ isError?: boolean }>(user.accessToken, "tools/call", {
+      name: "answer_business_question",
+      arguments: { question: "drop table orders" },
+    });
+    // Either a protocol error or a tool error; never an answer.
+    expect(Boolean(error) || result?.isError === true).toBe(true);
+  });
+
+  it("explain a period that ends before it starts", async () => {
+    const result = await callTool(user.accessToken, "answer_business_question", {
+      question: "monthly_revenue",
+      start_date: "2026-03-01",
+      end_date: "2026-01-01",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("is after end_date");
+  });
+});
