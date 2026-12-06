@@ -1,0 +1,22 @@
+{
+  // Type-checking for the widgets, which run in the host's browser iframe, not
+  // in the Worker: DOM types and React JSX instead of the Workers runtime.
+  // Vite bundles them (scripts/build-widgets.ts); tsc only checks.
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+    "strict": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  // src/schemas/ holds the Zod schemas the server and the widgets share; it
+  // imports nothing but zod, so it is safe to check (and bundle) here.
+  "include": ["**/*.ts", "**/*.tsx", "../src/schemas/**/*.ts"],
+  "exclude": ["dist"]
+}
