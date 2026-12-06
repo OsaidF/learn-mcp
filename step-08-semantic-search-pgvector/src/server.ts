@@ -1,0 +1,75 @@
+import { env } from "cloudflare:workers";
+import { McpServer } from "@modelcontextprotocol/server";
+import { registerAddPolicyDocument } from "./tools/add-policy-document";
+import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
+import { registerCompanySettings } from "./tools/company-settings";
+import { registerCompareDesigns } from "./tools/compare-designs";
+import { registerCreateOrder } from "./tools/create-order";
+import { registerDescribeSchema } from "./tools/describe-schema";
+import { registerFindProducts } from "./tools/find-products";
+import { registerGetSalesSummary } from "./tools/get-sales-summary";
+import { registerListCompanyMembers } from "./tools/list-company-members";
+import { registerListOrders } from "./tools/list-orders";
+import { registerCompanyMemberTools } from "./tools/members";
+import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
+import { registerWhoami } from "./tools/whoami";
+
+/**
+ * Builds a fresh MCP server for one request.
+ *
+ * createMcpHandler calls this factory on every request, so nothing here may
+ * outlive the request: no shared server, counters or caches in module scope.
+ *
+ * Two databases, each for one job:
+ * - D1 (AUTH_DB) holds sign-in data: users, companies, memberships, tokens.
+ * - Neon Postgres holds the business data: the sales tables. A shared-tier
+ *   company's are in the shared database (HYPERDRIVE); an enterprise
+ *   company's are in its own Neon database (its own TENANT_DB_* binding).
+ *   The Worker connects through Hyperdrive as the connector role
+ *   (stockroom_app), never as the owner, and every tool runs its queries
+ *   inside forTenant (src/db/tenant.ts), one company per transaction.
+ *
+ * Every tool runs fixed SQL written in src/db/. Most only read; the ones that
+ * write are create_order, the admin-only company tools and add_policy_document.
+ * None accepts SQL, a table name, a company ID or a user ID from the
+ * model. Every request reaching this factory has already passed the token
+ * check in src/auth/identity.ts, and each handler reads the tenant context
+ * (company, user, current role, tier) with getTenant(ctx) from src/tenant/,
+ * so every query is scoped to the caller's company.
+ */
+export function createServer(): McpServer {
+  const server = new McpServer({
+    name: "learn-mcp-step-08",
+    version: "0.8.0",
+  });
+
+  // The sales tools take no database: each calls forTenant (src/db/tenant.ts),
+  // which asks the tenant router (src/tenant/router.ts) for this company's
+  // database. No tool knows whether that is the shared tables or the
+  // company's own Neon database.
+  registerDescribeSchema(server);
+  registerAnswerBusinessQuestion(server);
+  registerCompareDesigns(server);
+  registerListOrders(server);
+  registerGetSalesSummary(server);
+  // Search by meaning (pgvector): the company's own sales policies, cited or
+  // abstained, and its products by description. Both read only.
+  registerSearchSalesPolicy(server);
+  registerFindProducts(server);
+  // Admins only: add or replace a policy document, embedded through the AI binding.
+  registerAddPolicyDocument(server);
+  // The one tool that writes: a new order, in one transaction.
+  registerCreateOrder(server);
+
+  registerWhoami(server, env.AUTH_DB);
+  // Admins only: the handler checks the caller's current role.
+  registerListCompanyMembers(server, env.AUTH_DB);
+
+  // The company itself: which companies the user is in (no tool switches the
+  // connection's company), its settings (Neon, cached in KV), and its people
+  // (Better Auth's organization plugin). Every write here is for admins only.
+  registerCompanySettings(server);
+  registerCompanyMemberTools(server);
+
+  return server;
+}

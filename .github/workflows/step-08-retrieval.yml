@@ -1,0 +1,97 @@
+# Step 8: checks search by meaning on every push and pull request that
+# touches step 8 (book lesson 19.16).
+#
+# - Type-checks the project and runs the unit tests. The database tests skip
+#   themselves here, because there is no .env.
+# - Runs the retrieval question set (evals/retrieval.json) against a
+#   throwaway Postgres with pgvector, with the offline test embedder, and
+#   fails if "found in the top three" or "abstained when it should" drops
+#   below the pass mark in evals/retrieval.json.
+#
+# Needs no secrets: no Neon, no Cloudflare account, no network calls to a
+# model. The two companies get made-up org IDs, and both live in the one
+# database here (tenant isolation across databases is tested locally, in
+# tests/tenancy/cross-tenant.test.ts).
+name: "Step 8: retrieval"
+
+on:
+  push:
+    paths:
+      - "step-08-semantic-search-pgvector/**"
+      - ".github/workflows/step-08-retrieval.yml"
+  pull_request:
+    paths:
+      - "step-08-semantic-search-pgvector/**"
+      - ".github/workflows/step-08-retrieval.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  retrieval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: step-08-semantic-search-pgvector
+
+    services:
+      postgres:
+        # Postgres 18 with pgvector, like Neon.
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_PASSWORD: ci-owner-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # The owner runs the migrations; the connector role (stockroom_app,
+      # created NOLOGIN by migration 0005) does everything else, under
+      # row-level security, exactly as the Worker does.
+      MIGRATION_DATABASE_URL: postgres://postgres:ci-owner-only@localhost:5432/postgres
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgres://stockroom_app:ci-connector-only@localhost:5432/postgres
+      EMBEDDINGS: test
+      POLICY_ORG_OSAID: ci-osaid-company
+      POLICY_ORG_ALI: ci-ali-company
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-08-semantic-search-pgvector/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+        # No database for these: blank settings make the database tests skip
+        # themselves (vitest.config.ts), rather than run before the migrations.
+        env:
+          MIGRATION_DATABASE_URL: ""
+          CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: ""
+
+      - name: Migrate the throwaway database
+        run: node scripts/migrate.ts
+
+      - name: Let the connector role log in (this database only)
+        run: >-
+          node -e "const pg=require('pg');const c=new pg.Client({connectionString:process.env.MIGRATION_DATABASE_URL});
+          c.connect().then(()=>c.query(\"alter role stockroom_app with login password 'ci-connector-only'\")).then(()=>c.end())"
+
+      - name: Load both companies' policies (test embedder)
+        run: npm run embed -- --database shared
+
+      - name: Retrieval question set
+        run: npm run eval:retrieval -- --database shared
