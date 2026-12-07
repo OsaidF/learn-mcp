@@ -1,0 +1,220 @@
+/* The sales chart. One series, so one colour: blue, checked with the dataviz
+   skill's validator against light and dark chat backgrounds (lightness,
+   chroma, and at least 3:1 contrast). Dark mode gets its own lighter step,
+   not an automatic flip. Text stays in the host's text colours; only the
+   marks are blue. The "N others" remainder gets no bar: it is many groups
+   summed, so it would dwarf the real ones. */
+:root {
+  --sr-series: light-dark(#257de0, #338ced);
+  --sr-series-active: light-dark(#1c64b8, #5aa3f2);
+  --sr-grid: var(--sr-border);
+}
+
+.sales-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
+.sales-hero {
+  font-size: var(--font-heading-md-size, 22px);
+  font-weight: var(--font-weight-semibold, 600);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+/* Month / Product / Customer: one row of controls above the chart. */
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--border-radius-sm, 6px);
+  overflow: hidden;
+}
+
+.segmented button {
+  font: inherit;
+  font-size: var(--sr-text-sm);
+  color: inherit;
+  padding: 4px 12px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.segmented button + button {
+  border-left: 1px solid var(--sr-border);
+}
+
+.segmented button[aria-pressed="true"] {
+  background: var(--sr-surface);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.segmented button:disabled {
+  cursor: default;
+}
+
+/* --- Columns (by month) ---------------------------------------------------- */
+
+.chart {
+  position: relative;
+  width: 100%;
+}
+
+.chart svg {
+  display: block;
+  overflow: visible;
+}
+
+.grid {
+  stroke: var(--sr-grid);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
+.axis {
+  fill: var(--sr-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mark {
+  fill: var(--sr-series);
+}
+
+.mark.active {
+  fill: var(--sr-series-active);
+}
+
+.hit {
+  fill: transparent;
+  cursor: default;
+  outline: none;
+}
+
+.hit:focus-visible {
+  stroke: var(--sr-ring);
+  stroke-width: 2;
+}
+
+/* --- Ranked bars (by product or customer) ---------------------------------- */
+
+.ranked {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px; /* the 2px surface gap between neighbouring bars */
+}
+
+.ranked li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(80px, 34%) 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  border-radius: 4px;
+}
+
+.ranked li:focus-visible {
+  outline: 2px solid var(--sr-ring);
+  outline-offset: 1px;
+}
+
+.ranked-label {
+  font-size: var(--sr-text-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ranked-track {
+  height: 14px;
+}
+
+/* Square at the baseline (left), 4px rounded at the data end (right). */
+.ranked-bar {
+  display: block;
+  height: 100%;
+  background: var(--sr-series);
+  border-radius: 0 4px 4px 0;
+}
+
+.ranked-bar.active {
+  background: var(--sr-series-active);
+}
+
+.ranked-rest {
+  font-size: var(--sr-text-sm);
+  color: var(--sr-text-muted);
+}
+
+.ranked li.rest .ranked-label {
+  color: var(--sr-text-muted);
+}
+
+.ranked-value {
+  font-size: var(--sr-text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  min-width: 72px;
+}
+
+/* --- Tooltip --------------------------------------------------------------- */
+
+.tooltip {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, -100%);
+  display: grid;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+  background: var(--color-background-primary, light-dark(#ffffff, #262624));
+  box-shadow: var(--shadow-sm, 0 2px 8px rgb(0 0 0 / 0.12));
+  font-size: var(--sr-text-sm);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Below the row, so the first row's tooltip doesn't cover the controls. */
+.ranked-tooltip {
+  left: 50%;
+  top: 100%;
+  transform: translate(-50%, 4px);
+}
+
+/* --- Table view ------------------------------------------------------------ */
+
+.sales-table {
+  margin-top: 12px;
+  font-size: var(--sr-text-sm);
+}
+
+.sales-table summary {
+  cursor: pointer;
+  color: var(--sr-text-muted);
+}
+
+.sales-table table {
+  width: 100%;
+  margin-top: 6px;
+  border-collapse: collapse;
+}
+
+.sales-table th,
+.sales-table td {
+  padding: 4px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--sr-border);
+}
+
+.sales-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
