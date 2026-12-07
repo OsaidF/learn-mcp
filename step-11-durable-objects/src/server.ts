@@ -1,0 +1,97 @@
+import { env } from "cloudflare:workers";
+import { McpServer } from "@modelcontextprotocol/server";
+import { registerAddPolicyDocument } from "./tools/add-policy-document";
+import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
+import { registerCompanyPlaybook } from "./tools/company-playbook";
+import { registerCompanySettings } from "./tools/company-settings";
+import { registerCompareDesigns } from "./tools/compare-designs";
+import { registerCreateOrder } from "./tools/create-order";
+import { registerDescribeSchema } from "./tools/describe-schema";
+import { registerDraftOrderTools } from "./tools/draft-order";
+import { registerFindProducts } from "./tools/find-products";
+import { registerGetSalesSummary } from "./tools/get-sales-summary";
+import { registerListCompanyMembers } from "./tools/list-company-members";
+import { registerListOrders } from "./tools/list-orders";
+import { registerOpenOrderForm } from "./tools/open-order-form";
+import { registerCompanyMemberTools } from "./tools/members";
+import { registerSearchSalesPolicy } from "./tools/search-sales-policy";
+import { registerWhoami } from "./tools/whoami";
+import { registerSkills } from "./skills/source";
+import { registerWidgetResources } from "./widgets/resources";
+
+/**
+ * Builds a fresh MCP server for one request.
+ *
+ * createMcpHandler calls this factory on every request, so nothing here may
+ * outlive the request: no shared server, counters or caches in module scope.
+ *
+ * Two databases, each for one job:
+ * - D1 (AUTH_DB) holds sign-in data: users, companies, memberships, tokens.
+ * - Neon Postgres holds the business data: the sales tables. A shared-tier
+ *   company's are in the shared database (HYPERDRIVE); an enterprise
+ *   company's are in its own Neon database (its own TENANT_DB_* binding).
+ *   The Worker connects through Hyperdrive as the connector role
+ *   (stockroom_app), never as the owner, and every tool runs its queries
+ *   inside forTenant (src/db/tenant.ts), one company per transaction.
+ *
+ * Every tool runs fixed SQL written in src/db/. Most only read; the ones that
+ * write are create_order, submit_draft, the admin-only company tools and
+ * add_policy_document.
+ * None accepts SQL, a table name, a company ID or a user ID from the
+ * model. Every request reaching this factory has already passed the token
+ * check in src/auth/identity.ts, and each handler reads the tenant context
+ * (company, user, current role, tier) with getTenant(ctx) from src/tenant/,
+ * so every query is scoped to the caller's company.
+ */
+export function createServer(): McpServer {
+  const server = new McpServer({
+    name: "learn-mcp-step-11",
+    version: "0.11.0",
+  });
+
+  // The sales tools take no database: each calls forTenant (src/db/tenant.ts),
+  // which asks the tenant router (src/tenant/router.ts) for this company's
+  // database. No tool knows whether that is the shared tables or the
+  // company's own Neon database.
+  registerDescribeSchema(server);
+  registerAnswerBusinessQuestion(server);
+  registerCompareDesigns(server);
+  registerListOrders(server);
+  registerGetSalesSummary(server);
+  // Search by meaning (pgvector): the company's own sales policies, cited or
+  // abstained, and its products by description. Both read only.
+  registerSearchSalesPolicy(server);
+  registerFindProducts(server);
+  // Admins only: add or replace a policy document, embedded through the AI binding.
+  registerAddPolicyDocument(server);
+  // A new order, in one transaction.
+  registerCreateOrder(server);
+  // Read-only: shows the order form widget, which calls create_order itself.
+  registerOpenOrderForm(server);
+  // An order built over several messages: the draft lives in the user's own
+  // UserState Durable Object (src/state/), and submit_draft saves it to Neon
+  // through the same path as create_order.
+  registerDraftOrderTools(server);
+
+  registerWhoami(server, env.AUTH_DB);
+  // Admins only: the handler checks the caller's current role.
+  registerListCompanyMembers(server, env.AUTH_DB);
+
+  // The company itself: which companies the user is in (no tool switches the
+  // connection's company), its settings (Neon, cached in KV), and its people
+  // (Better Auth's organization plugin). Every write here is for admins only.
+  registerCompanySettings(server);
+  registerCompanyMemberTools(server);
+  // Admins only: the company playbook, served back as the company-playbook skill.
+  registerCompanyPlaybook(server);
+
+  // MCP Apps widgets (ui:// resources): static React bundles from widgets/,
+  // shown by the host next to the results of the tools that link to them.
+  registerWidgetResources(server);
+
+  // Skills over MCP: the shared monthly-sales-review playbook for everyone,
+  // and each company's own company-playbook, served only to that company.
+  registerSkills(server);
+
+  return server;
+}
