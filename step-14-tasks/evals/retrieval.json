@@ -1,0 +1,69 @@
+{
+  "about": "The retrieval question set (book lesson 19.16). Each question is asked as its company, in the user's own words, and names the rule that must come back in the top three (document and line in policies/<company>/), or \"abstain\" when the company's policies don't answer it. Run with npm run eval:retrieval. Change a question only with the person who owns the policies, never to make a run pass.",
+  "pass_marks": {
+    "test-lexicon-v1": { "found_in_top_three": 10, "abstained_when_it_should": 2 },
+    "@cf/baai/bge-m3": { "found_in_top_three": 10, "abstained_when_it_should": 2 }
+  },
+  "questions": [
+    {
+      "company": "osaid",
+      "question": "How much off can I give a new client on their first order?",
+      "expect": { "document_id": "discounts", "line": 5 }
+    },
+    {
+      "company": "osaid",
+      "question": "Can a customer send back an opened bag of coffee beans?",
+      "expect": { "document_id": "returns", "line": 6 }
+    },
+    {
+      "company": "osaid",
+      "question": "The milk arrived warm. How long does the customer have to tell us?",
+      "expect": { "document_id": "returns", "line": 7 }
+    },
+    {
+      "company": "osaid",
+      "question": "When can a customer stop paying upfront and get net terms?",
+      "expect": { "document_id": "credit-terms", "line": 6 }
+    },
+    {
+      "company": "osaid",
+      "question": "Do we charge anything extra when an invoice is paid late?",
+      "expect": { "document_id": "credit-terms", "line": 9 }
+    },
+    {
+      "company": "osaid",
+      "question": "What will the weather be like in Lahore tomorrow?",
+      "expect": "abstain"
+    },
+    {
+      "company": "ali",
+      "question": "Can I knock 12% off for a brand-new customer?",
+      "expect": { "document_id": "discounts", "line": 5 }
+    },
+    {
+      "company": "ali",
+      "question": "Do we give customers their money back in cash?",
+      "expect": { "document_id": "returns", "line": 10 }
+    },
+    {
+      "company": "ali",
+      "question": "A grinder burr set stopped working after four months. Is it covered?",
+      "expect": { "document_id": "returns", "line": 8 }
+    },
+    {
+      "company": "ali",
+      "question": "What is the most a customer can owe us before we stop giving credit?",
+      "expect": { "document_id": "credit-terms", "line": 7 }
+    },
+    {
+      "company": "ali",
+      "question": "Who has to sign off on a discount bigger than the limit?",
+      "expect": { "document_id": "discounts", "line": 10 }
+    },
+    {
+      "company": "ali",
+      "question": "Who won the cricket match last night?",
+      "expect": "abstain"
+    }
+  ]
+}

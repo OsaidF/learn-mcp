@@ -1,0 +1,187 @@
+/* The order form. Host colours and fonts through the --sr-* variables in
+   ../shared/styles.css; native form controls follow color-scheme, so they
+   switch with the host's light or dark theme. */
+
+.form-title {
+  margin: 0 0 10px;
+  font-size: var(--font-heading-sm-size, 16px);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  font-size: var(--sr-text-sm);
+  color: var(--sr-text-muted);
+}
+
+.field.grow {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+select,
+input {
+  font: inherit;
+  font-size: var(--sr-text-md);
+  color: var(--sr-text);
+  background: transparent;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--border-radius-sm, 6px);
+  padding: 6px 8px;
+  min-width: 0;
+}
+
+select:disabled,
+input:disabled {
+  opacity: 0.7;
+}
+
+.lines {
+  margin: 14px 0 0;
+  padding: 0;
+  border: none;
+  display: grid;
+  gap: 6px;
+}
+
+.lines legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.line {
+  display: grid;
+  grid-template-columns: 1fr 84px 88px 32px;
+  align-items: end;
+  gap: 8px;
+}
+
+.line .field.grow {
+  flex: none;
+}
+
+.line-total {
+  padding-bottom: 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--border-radius-sm, 6px);
+  background: transparent;
+  padding: 6px 12px;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.remove {
+  padding: 6px 0;
+  margin-bottom: 1px;
+}
+
+.add {
+  justify-self: start;
+  font-size: var(--sr-text-sm);
+}
+
+/* The one action that saves: solid, so it stands apart. Inverse colours
+   from the host keep it readable in light and dark. */
+.primary {
+  background: var(--color-background-inverse, light-dark(#1f2328, #e6e8eb));
+  color: var(--color-text-inverse, light-dark(#ffffff, #1f2328));
+  border-color: transparent;
+  font-weight: var(--font-weight-semibold, 600);
+  padding: 8px 16px;
+}
+
+.form-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--sr-border);
+}
+
+.total {
+  font-variant-numeric: tabular-nums;
+}
+
+.total strong {
+  font-size: var(--font-heading-sm-size, 16px);
+  margin-left: 6px;
+}
+
+.notice {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: var(--sr-radius);
+  background: var(--color-background-warning, light-dark(#fff8c5, #3b2e0a));
+  color: var(--color-text-warning, inherit);
+  font-size: var(--sr-text-sm);
+}
+
+.order-form p {
+  margin: 8px 0 0;
+}
+
+.receipt table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+}
+
+.receipt td,
+.receipt th {
+  padding: 5px 0;
+  text-align: left;
+  border-bottom: 1px solid var(--sr-border);
+  font-weight: normal;
+}
+
+.receipt tfoot th,
+.receipt tfoot td {
+  border-bottom: none;
+}
+
+.receipt .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  padding-left: 12px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Narrow hosts: stack the line total under the product. */
+@media (max-width: 420px) {
+  .line {
+    grid-template-columns: 1fr 72px 32px;
+  }
+  .line-total {
+    display: none;
+  }
+}
