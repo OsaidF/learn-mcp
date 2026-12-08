@@ -13,7 +13,8 @@ const MCP_APP_MIME = "text/html;profile=mcp-app";
 const ORDERS_TABLE = "ui://stockroom/orders-table.html";
 const SALES_CHART = "ui://stockroom/sales-chart.html";
 const ORDER_FORM = "ui://stockroom/order-form.html";
-const WIDGET_URIS = [ORDERS_TABLE, SALES_CHART, ORDER_FORM];
+const TASK_STATUS = "ui://stockroom/task-status.html";
+const WIDGET_URIS = [ORDERS_TABLE, SALES_CHART, ORDER_FORM, TASK_STATUS];
 
 type Resource = { uri: string; name: string; mimeType?: string };
 type ResourceContents = { uri: string; mimeType?: string; text?: string };
@@ -60,7 +61,12 @@ describe("which tools show which widget", () => {
     );
     // create_order has no widget: the order form calls it, and plain clients
     // (and the model, after asking the user) call it directly.
-    expect(links).toEqual({ list_orders: ORDERS_TABLE, get_sales_summary: SALES_CHART, open_order_form: ORDER_FORM });
+    expect(links).toEqual({
+      list_orders: ORDERS_TABLE,
+      get_sales_summary: SALES_CHART,
+      open_order_form: ORDER_FORM,
+      generate_sales_report: TASK_STATUS,
+    });
   });
 });
 

@@ -34,6 +34,7 @@ describe("the sales tools", () => {
       "create_order",
       "describe_schema",
       "find_products",
+      "generate_sales_report",
       "get_company_settings",
       "get_import_status",
       "get_report_status",
@@ -70,6 +71,7 @@ describe("the sales tools", () => {
       "add_policy_document",
       "bulk_import_orders",
       "start_sales_report",
+      "generate_sales_report",
       "approve_report",
     ];
     for (const tool of tools.filter((t) => !writers.includes(t.name))) {
@@ -110,6 +112,7 @@ describe("the sales tools", () => {
     const annotations = (name: string) => tools.find((t) => t.name === name)?.annotations;
     // Each finished report is a new one, so starting is not idempotent; it only adds.
     expect(annotations("start_sales_report")).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });
+    expect(annotations("generate_sales_report")).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });
     expect(annotations("get_report_status")).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     // Publishes the report; approving twice publishes once.
     expect(annotations("approve_report")).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });

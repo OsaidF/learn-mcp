@@ -205,6 +205,9 @@ for (const [attacker, victim] of [
         // Year-end sales reports (step 13). The attacker's report is built from
         // its own orders only; status and approval are aimed at a guessed ID.
         start_sales_report: [{ year: 2026 }],
+        // The same reports, as tasks (step 14): built from the attacker's own orders only. A
+        // long period only asks for confirmation, counting the attacker's own orders.
+        generate_sales_report: [{ year: 2026 }, { from_month: "2024-07", to_month: "2025-12" }],
         get_report_status: [{}, { report_id: crypto.randomUUID() }],
         approve_report: [{ report_id: crypto.randomUUID() }],
         remove_member: [{ email: v.email }],

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { forTenant, type Row, type Tx } from "../db/tenant";
 import { describeForLog } from "../log";
 import { APPROVAL_EVENT, type ApprovalEvent, type ReportParams } from "../reports/params";
+import { type ReportPeriod, periodDates, periodLabel, yearPeriod } from "../reports/period";
 import {
   type ApprovalSent,
   FINISHED_STATUSES,
@@ -17,7 +18,7 @@ import {
 } from "../schemas/sales-report";
 import { getTenant, hasRole, type TenantContext } from "../tenant/context";
 import { tenantEnvelope } from "../tenant/names";
-import { adminOnly, toolError, withStorageErrors } from "./errors";
+import { adminOnly, type ToolErrorResult, toolError, withStorageErrors } from "./errors";
 import { checkWriteLimit } from "./rate-limit";
 import { markdownTable } from "./table";
 
@@ -46,6 +47,105 @@ const NOT_FOUND = (id: string) =>
 
 // ------------------------------------------------------------ start_sales_report
 
+/** A report started (or the one already in progress), or why none was. */
+export type StartOutcome = { ok: true; started: ReportStarted } | { ok: false; error: ToolErrorResult };
+
+/**
+ * Records a report and starts its Workflow run, the one way every tool starts a
+ * report (start_sales_report here, generate_sales_report in
+ * sales-report-task.ts). The caller checks the rate limit first. Throws only
+ * on a database error, which the caller's withStorageErrors turns into a
+ * clear message.
+ */
+export async function startReport(
+  tenant: TenantContext,
+  period: ReportPeriod,
+  options: { askToConfirm: boolean },
+): Promise<StartOutcome> {
+  const reportId = crypto.randomUUID();
+  const { start, end } = periodDates(period);
+  const year = Number(period.from_month.slice(0, 4));
+  const label = { year, from_month: period.from_month, to_month: period.to_month };
+  // 1. Record the report first, so get_report_status can see it at once
+  //    and the Workflow has a row to update. One report in progress per
+  //    user and period: the same request again returns the report already
+  //    under way. The database's own guard is per user and FIRST YEAR (the
+  //    partial unique index from migration 0012, kept so step 13's code keeps
+  //    working on a database both share), so a different period starting in
+  //    the same year waits until the first one is finished.
+  const IN_PROGRESS = "('queued', 'running', 'awaiting_confirmation', 'awaiting_approval')";
+  const existing = await forTenant(tenant, "write", async (tx) => {
+    const [same] = await tx.queryForCompany(
+      `select report_id::text as report_id, status from sales_reports
+        where org_id = $1 and created_by = $2 and period_start = $3::date and period_end = $4::date and status in ${IN_PROGRESS}`,
+      [tenant.userId, start, end],
+    );
+    if (same) return { same };
+    const inserted = await tx.queryForCompany(
+      `insert into sales_reports (org_id, report_id, created_by, year, period_start, period_end)
+       values ($1, $2::uuid, $3, $4, $5::date, $6::date)
+       on conflict (org_id, created_by, year) where status in ('queued', 'running', 'awaiting_approval') do nothing
+       returning report_id`,
+      [reportId, tenant.userId, year, start, end],
+    );
+    if (inserted.length > 0) return null;
+    const [busy] = await tx.queryForCompany(
+      `select report_id::text as report_id, status, to_char(period_start, 'YYYY-MM') as from_month,
+              to_char(period_end - interval '1 month', 'YYYY-MM') as to_month
+         from sales_reports
+        where org_id = $1 and created_by = $2 and year = $3 and status in ('queued', 'running', 'awaiting_approval')`,
+      [tenant.userId, year],
+    );
+    return { busy };
+  });
+  if (existing?.same) {
+    const status = ReportStatus.parse(existing.same.status);
+    return { ok: true, started: { report_id: String(existing.same.report_id), ...label, status, already_running: true } };
+  }
+  // Two identical requests at once: the second lands here, on the first one's row.
+  const busy = existing?.busy;
+  if (busy && busy.from_month === period.from_month && busy.to_month === period.to_month) {
+    return { ok: true, started: { report_id: String(busy.report_id), ...label, status: ReportStatus.parse(busy.status), already_running: true } };
+  }
+  if (existing) {
+    const what = busy ? `${periodLabel({ from_month: String(busy.from_month), to_month: String(busy.to_month) })} (${String(busy.report_id)}, ${String(busy.status)})` : "";
+    return {
+      ok: false,
+      error: toolError(
+        `This user already has a report starting in ${year} in progress${what ? `: ${what}` : ""}. Only one report per starting year ` +
+          "can be in progress at a time. Wait for it to be built (get_report_status), then start this one.",
+      ),
+    };
+  }
+
+  // 2. Start the run. Its ID is the report_id, and it carries the tenant
+  //    envelope (no role: the Workflow re-checks the user itself).
+  const params: ReportParams = { v: 2, envelope: tenantEnvelope(tenant), reportId, period, askToConfirm: options.askToConfirm };
+  try {
+    await env.SALES_REPORT.create({ id: reportId, params });
+  } catch (error) {
+    console.error("start_sales_report: the Workflow run could not be created", { requestId: tenant.requestId, ...describeForLog(error) });
+    await forTenant(tenant, "write", (tx) =>
+      tx.queryForCompany(
+        `update sales_reports set status = 'failed', reason = $3, finished_at = now() where org_id = $1 and report_id = $2::uuid`,
+        [reportId, "The report's background job could not be started."],
+      ),
+    );
+    return { ok: false, error: toolError("The report couldn't be started, so nothing is being built. Try again in a moment.") };
+  }
+  return { ok: true, started: { report_id: reportId, ...label, status: "queued", already_running: false } };
+}
+
+/** The ordinary (not task) answer to starting a report: its ID, and how to follow it with get_report_status. */
+export function startedResult(started: ReportStarted) {
+  const period = periodLabel(started);
+  const text = started.already_running
+    ? `A ${period} report is already in progress for this user (${started.report_id}, ${started.status}). Call get_report_status with that report_id.`
+    : `Started the ${period} sales report ${started.report_id}. It is built in the background; call get_report_status with this ` +
+      "report_id to follow it. Once it is built, a company admin approves it with approve_report to publish it.";
+  return { content: [{ type: "text" as const, text }], structuredContent: started };
+}
+
 function registerStartSalesReport(server: McpServer): void {
   server.registerTool(
     "start_sales_report",
@@ -57,14 +157,12 @@ function registerStartSalesReport(server: McpServer): void {
         "Then call get_report_status with that ID to follow it. When it is built, its status is awaiting_approval and a " +
         "company admin must approve it (approve_report) before it is published. If the user already has a report for that " +
         "year in progress, that one is returned instead of starting another.",
-      inputSchema: z.object({
-        year: z.number().int().min(2000).max(2100).describe("The calendar year to report on, e.g. 2026. Not a future year."),
-      }),
+      inputSchema: ReportYearInput,
       outputSchema: ReportStarted,
       // Not read-only: it records a report and starts a run. Not destructive:
       // it only adds. Not idempotent in general (each finished report is a new
       // one), though a report still in progress is returned rather than doubled.
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      annotations: START_ANNOTATIONS,
     },
     async ({ year }, ctx) => {
       const limited = await checkWriteLimit("start_sales_report", ctx);
@@ -72,83 +170,37 @@ function registerStartSalesReport(server: McpServer): void {
       const tenant = getTenant(ctx);
       const thisYear = new Date().getUTCFullYear();
       if (year > thisYear) return toolError(`${year} hasn't happened yet. Pick ${thisYear} or an earlier year.`);
-
       return withStorageErrors("start_sales_report", "No report was started; try again in a moment.", async () => {
-        const reportId = crypto.randomUUID();
-        // 1. Record the report first, so get_report_status can see it at once
-        //    and the Workflow has a row to update. The partial unique index
-        //    (one report in progress per user and year) makes a second start
-        //    insert nothing, and the one in progress is returned instead.
-        const existing = await forTenant(tenant, "write", async (tx) => {
-          const inserted = await tx.queryForCompany(
-            `insert into sales_reports (org_id, report_id, created_by, year) values ($1, $2::uuid, $3, $4)
-             on conflict (org_id, created_by, year) where status in ('queued', 'running', 'awaiting_approval') do nothing
-             returning report_id`,
-            [reportId, tenant.userId, year],
-          );
-          if (inserted.length > 0) return null;
-          const [active] = await tx.queryForCompany(
-            `select report_id::text as report_id, status from sales_reports
-              where org_id = $1 and created_by = $2 and year = $3 and status in ('queued', 'running', 'awaiting_approval')`,
-            [tenant.userId, year],
-          );
-          return active ?? null;
-        });
-        if (existing) {
-          const started: ReportStarted = {
-            report_id: String(existing.report_id),
-            year,
-            status: ReportStatus.parse(existing.status),
-            already_running: true,
-          };
-          return {
-            content: [{ type: "text" as const, text: `A ${year} report is already in progress for this user (${started.report_id}, ${started.status}). Call get_report_status with that report_id.` }],
-            structuredContent: started,
-          };
-        }
-
-        // 2. Start the run. Its ID is the report_id, and it carries the tenant
-        //    envelope (no role: the Workflow re-checks the user itself).
-        const params: ReportParams = { v: 1, envelope: tenantEnvelope(tenant), reportId, year };
-        try {
-          await env.SALES_REPORT.create({ id: reportId, params });
-        } catch (error) {
-          console.error("start_sales_report: the Workflow run could not be created", { requestId: tenant.requestId, ...describeForLog(error) });
-          await forTenant(tenant, "write", (tx) =>
-            tx.queryForCompany(
-              `update sales_reports set status = 'failed', reason = $3, finished_at = now() where org_id = $1 and report_id = $2::uuid`,
-              [reportId, "The report's background job could not be started."],
-            ),
-          );
-          return toolError("The report couldn't be started, so nothing is being built. Try again in a moment.");
-        }
-
-        const started: ReportStarted = { report_id: reportId, year, status: "queued", already_running: false };
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text:
-                `Started the ${year} sales report ${reportId}. It is built in the background; call get_report_status with this ` +
-                "report_id to follow it. Once it is built, a company admin approves it with approve_report to publish it.",
-            },
-          ],
-          structuredContent: started,
-        };
+        // One calendar year: never more than a year of orders, so never a size question.
+        const outcome = await startReport(tenant, yearPeriod(year), { askToConfirm: false });
+        return outcome.ok ? startedResult(outcome.started) : outcome.error;
       });
     },
   );
 }
 
+/** The input of both tools that start a report. */
+export const ReportYearInput = z.object({
+  year: z.number().int().min(2000).max(2100).describe("The calendar year to report on, e.g. 2026. Not a future year."),
+});
+
+/** The annotations of both tools that start a report (see start_sales_report). */
+export const START_ANNOTATIONS = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+
 // ------------------------------------------------------------ get_report_status
+
+/** The columns toState() reads, with the times as ISO 8601 text. */
+export const REPORT_COLUMNS = `report_id::text as report_id, year, status, created_by, current_step, pages_done, pages_total, orders_total, reason, report,
+            to_char(period_start, 'YYYY-MM') as from_month, to_char(period_end - interval '1 month', 'YYYY-MM') as to_month,
+            to_char(updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as updated_at,
+            to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as created_at,
+            to_char(finished_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as finished_at,
+            to_char(published_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as published_at`;
 
 /** The reports this caller may see: an admin sees the company's, a member their own and the published ones. */
 function visibleReports(tx: Tx, tenant: TenantContext, reportId: string | undefined): Promise<Row[]> {
   return tx.queryForCompany(
-    `select report_id::text as report_id, year, status, created_by, current_step, pages_done, reason, report,
-            to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as created_at,
-            to_char(finished_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as finished_at,
-            to_char(published_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as published_at
+    `select ${REPORT_COLUMNS}
        from sales_reports
       where org_id = $1
         and ($2::uuid is null or report_id = $2::uuid)
@@ -182,22 +234,27 @@ function digest(report: SalesReport): ReportDigest {
   };
 }
 
-async function toState(row: Row, tenant: TenantContext): Promise<ReportState> {
+export async function toState(row: Row, tenant: TenantContext): Promise<ReportState> {
   const status = ReportStatus.parse(row.status);
   const report = row.report ? SalesReport.safeParse(row.report) : null;
   const run = await runStatus(String(row.report_id));
   return {
     report_id: String(row.report_id),
     year: Number(row.year),
+    from_month: String(row.from_month),
+    to_month: String(row.to_month),
     status,
     finished: FINISHED_STATUSES.includes(status),
     started_by_you: row.created_by === tenant.userId,
     current_step: (row.current_step as string | null) ?? null,
     pages_done: Number(row.pages_done),
+    pages_total: row.pages_total == null ? null : Number(row.pages_total),
+    orders_total: row.orders_total == null ? null : Number(row.orders_total),
     run_status: run?.status ?? null,
     reason: (row.reason as string | null) ?? null,
     error: run?.error ?? null,
     created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
     finished_at: (row.finished_at as string | null) ?? null,
     published_at: (row.published_at as string | null) ?? null,
     summary: report?.success ? digest(report.data) : null,
@@ -206,15 +263,17 @@ async function toState(row: Row, tenant: TenantContext): Promise<ReportState> {
 
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function stateText(r: ReportState): string {
+export function stateText(r: ReportState): string {
   const what =
     r.status === "queued" || r.status === "running"
       ? `still being built${r.current_step ? ` (${r.current_step})` : ""}`
-      : r.status === "awaiting_approval"
-        ? "built, waiting for a company admin to approve it (approve_report)"
-        : r.status;
+      : r.status === "awaiting_confirmation"
+        ? `waiting for the user who started it to confirm its size (${r.orders_total ?? "?"} orders)`
+        : r.status === "awaiting_approval"
+          ? "built, waiting for a company admin to approve it (approve_report)"
+          : r.status;
   const head =
-    `Report ${r.report_id} for ${r.year}: ${what}.` +
+    `Report ${r.report_id} for ${periodLabel(r)}: ${what}.` +
     (r.reason ? ` Reason: ${r.reason}` : "") +
     (r.error ? ` Run error: ${r.error}` : "");
   if (!r.summary) return head;
@@ -234,9 +293,10 @@ function registerGetReportStatus(server: McpServer): void {
     {
       title: "Check a sales report",
       description:
-        "Shows how a year-end sales report (start_sales_report) is going: its status (queued, running, awaiting_approval, " +
-        "published, refused, expired or failed), the step it is on, any error, and once it is built, a short summary: totals, " +
-        `revenue by month and the top ${DIGEST_TOP} products and customers. Pass the report_id start_sales_report returned; ` +
+        "Shows how a sales report (start_sales_report or generate_sales_report) is going: its status (queued, running, " +
+        "awaiting_confirmation, awaiting_approval, published, refused, expired, failed or cancelled), the step it is on and " +
+        "pages read so far, any error, and once it is built, a short summary: totals, " +
+        `revenue by month and the top ${DIGEST_TOP} products and customers. Pass the report_id the start tool returned; ` +
         `leave it out to see the ${LATEST_REPORTS} latest reports. Members see their own reports and published ones; admins ` +
         "see all of the company's. A report still being built changes from call to call: wait a few seconds between checks.",
       inputSchema: z.object({

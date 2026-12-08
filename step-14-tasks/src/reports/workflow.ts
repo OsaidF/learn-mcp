@@ -2,10 +2,10 @@ import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep, type Workflo
 import { NonRetryableError } from "cloudflare:workflows";
 import { describeForLog } from "../log";
 import { buildReport, MAX_PAGES, type Page, PAGE_SIZE, type PageCursor, type PageTotals } from "./aggregate";
-import { APPROVAL_EVENT, APPROVAL_TIMEOUT, ApprovalEvent, ReportParams } from "./params";
+import { APPROVAL_EVENT, APPROVAL_TIMEOUT, ApprovalEvent, CONFIRM_EVENT, CONFIRM_TIMEOUT, ConfirmationEvent, ReportParams } from "./params";
 import * as records from "./records";
 
-// generate_sales_report: the year-end sales report, as a Cloudflare Workflow.
+// generate_sales_report: the sales report, as a Cloudflare Workflow.
 //
 // DURABLE EXECUTION. run() is ordinary code, split into named steps. When a
 // step finishes, Workflows saves what it returned. If the Worker crashes, is
@@ -14,12 +14,21 @@ import * as records from "./records";
 // again, so the run carries on where it stopped. That is why nothing here
 // keeps state outside a step: `pages` below is rebuilt from saved results.
 //
-//   check-starter          is the user who started it still a member?   queued -> running
+//   check-starter          is the user who started it still a member?
+//                          count the period's orders (for progress)     queued -> running (or -> awaiting_confirmation)
+//   wait-for-confirmation  only for a report longer than a year: paused until the user answers through
+//                          tasks/update, or a day passes
+//   check-confirmation     the answer is the starter's, they said yes, and they are STILL a member?
+//                                                                        awaiting_confirmation -> running (else -> cancelled)
 //   read-orders-page-1..n  a page of orders, added up in SQL             saves the page's totals (a few KB)
 //   compute-report         merge the pages                               saves the report (a few KB)
 //   save-report            starter still a member? save it               running -> awaiting_approval
 //   wait-for-approval      paused, no CPU, until approve_report or 7 days
 //   publish-report         approver still an admin, starter still a member? publish, else refuse
+//
+// CANCELLING. tasks/cancel marks the row cancelled, then terminates the run.
+// Every write here names the status it expects, so a step that was already
+// running when the row was cancelled changes nothing.
 //
 // RETRIES. A step that throws is run again (STEP below), so every step must
 // be safe to run twice: reads change nothing, and every write names the status
@@ -35,7 +44,7 @@ const STEP: WorkflowStepConfig = {
 };
 
 /** How a run ends, when it ends normally. Also visible in the dashboard as the instance's output. */
-export type ReportOutcome = { outcome: "published" | "refused" | "expired"; reason: string | null };
+export type ReportOutcome = { outcome: "published" | "refused" | "expired" | "cancelled"; reason: string | null };
 
 /** A report too big for one run: failed on purpose, with a reason, before it uses up the plan's step allowance. */
 class ReportTooLarge extends Error {}
@@ -83,22 +92,67 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
     }
   }
 
+  /** Waits for the user's answer to the size question, and decides whether to go on. */
+  private async confirmation(params: ReportParams, step: WorkflowStep): Promise<{ ok: boolean; reason: string | null }> {
+    const authDb = this.env.AUTH_DB;
+    let answer: ConfirmationEvent | null;
+    try {
+      const event = await step.waitForEvent<ConfirmationEvent>("wait-for-confirmation", { type: CONFIRM_EVENT, timeout: CONFIRM_TIMEOUT });
+      // Malformed: treated like no answer at all (cancelled), never like a yes.
+      answer = ConfirmationEvent.safeParse(event.payload).data ?? null;
+    } catch {
+      answer = null; // waitForEvent throws when the timeout passes.
+    }
+
+    // Authority at run time: the answer arrives up to a day later, and the
+    // user may have been removed since. Checked in D1 NOW, in a step, so a
+    // replay reuses the decision instead of checking again.
+    return step.do("check-confirmation", STEP, () =>
+      once(async () => {
+        let why: records.CancelReason | null = null;
+        if (await records.starterRefusal(authDb, params)) why = "starter_removed";
+        else if (!answer) why = "no_answer";
+        else if (answer.userId !== params.envelope.userId) why = "someone_else";
+        else if (!answer.confirmed) why = "declined";
+
+        if (why) {
+          const reason = records.cancelReason(why, params);
+          await records.cancelReport(authDb, params, reason);
+          return { ok: false, reason };
+        }
+        // False when the user cancelled the task meanwhile: then stop here too.
+        if (!(await records.confirmReport(authDb, params))) return { ok: false, reason: "The report was cancelled before it was confirmed." };
+        return { ok: true, reason: null };
+      }),
+    );
+  }
+
   private async build(params: ReportParams, step: WorkflowStep): Promise<ReportOutcome> {
     const authDb = this.env.AUTH_DB;
 
     // 1. Authority at run time: the starter must STILL be a member, checked in
     //    D1 now. The params say who asked; they never prove they still may.
+    //    Then count the orders, so progress can say "page 2 of 4" and the
+    //    confirmation question can state the size.
     const starter = await step.do("check-starter", STEP, () =>
       once(async () => {
         const refusal = await records.starterRefusal(authDb, params);
         if (refusal) return { ok: false, reason: await records.refuseReport(authDb, params, refusal) };
-        await records.markRunning(authDb, params);
+        await records.countAndStart(authDb, params);
         return { ok: true, reason: null };
       }),
     );
     if (!starter.ok) return { outcome: "refused", reason: starter.reason };
 
-    // 2. The year's orders, a page at a time. Each page is its own step, so a
+    // 1b. More than a year of orders: build nothing until the user confirms.
+    //     tasks/update sends their answer as an event; until it comes the run
+    //     is paused, using no CPU.
+    if (params.askToConfirm) {
+      const answer = await this.confirmation(params, step);
+      if (!answer.ok) return { outcome: "cancelled", reason: answer.reason };
+    }
+
+    // 2. The period's orders, a page at a time. Each page is its own step, so a
     //    failure on page 3 retries page 3 only, and pages 1 and 2 are never
     //    read again. `after` comes from the previous page's SAVED result, so it
     //    is the same on every replay, and so is each step's name.
@@ -107,7 +161,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
     for (let pageNo = 1; ; pageNo++) {
       if (pageNo > MAX_PAGES) {
         throw new ReportTooLarge(
-          `The year has more than ${(MAX_PAGES * PAGE_SIZE).toLocaleString("en-US")} orders, more than one report can read. ` +
+          `The period has more than ${(MAX_PAGES * PAGE_SIZE).toLocaleString("en-US")} orders, more than one report can read. ` +
             "Nothing was published. Tell the server's operator.",
         );
       }
@@ -122,7 +176,7 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
 
     // 3. Merge the pages. Pure, but still a step, so the report is saved once
     //    and never recomputed on a replay.
-    const report = await step.do("compute-report", STEP, async () => buildReport(params.year, pages));
+    const report = await step.do("compute-report", STEP, async () => buildReport(params.period, pages));
 
     // 4. Save it for approval, if the starter is still a member.
     const saved = await step.do("save-report", STEP, () =>

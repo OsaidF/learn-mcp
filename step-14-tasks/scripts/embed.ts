@@ -35,7 +35,7 @@
 //                        enterprise company's own database, as the connector.
 //
 // Which database a company uses comes from its tier in the tenants catalog
-// (the remote D1, learn-mcp-step-13-auth), as the Worker's tenant router does.
+// (the remote D1, learn-mcp-step-14-auth), as the Worker's tenant router does.
 // To load production, set the connection strings to the production branches
 // for this one command.
 //

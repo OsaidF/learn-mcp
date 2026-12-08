@@ -88,6 +88,7 @@ describe("every write tool checks the limit first", () => {
     invite_member: { email: `invitee-${crypto.randomUUID()}@example.com` },
     remove_member: { email: "nobody@example.com" },
     start_sales_report: { year: 2025 },
+    generate_sales_report: { year: 2025 },
     approve_report: { report_id: crypto.randomUUID() },
     bulk_import_orders: { csv: "order_ref,order_date,customer_email,product,quantity\nA-1,2026-01-05,nobody@example.com,Nothing,1" },
   };

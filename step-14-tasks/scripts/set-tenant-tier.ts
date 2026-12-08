@@ -15,7 +15,7 @@ import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const AUTH_DB = "learn-mcp-step-13-auth";
+const AUTH_DB = "learn-mcp-step-14-auth";
 const [orgId, tier, binding] = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
 const remote = process.argv.includes("--remote");
 

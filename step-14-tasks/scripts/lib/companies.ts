@@ -9,7 +9,7 @@ import type { Tx } from "../../src/db/tenant.ts";
 import { type Embedder, EmbeddingsSetting, restEmbedder, testEmbedder } from "../../src/embeddings/embeddings.ts";
 
 const ROOT = join(import.meta.dirname, "..", "..");
-const AUTH_DB = "learn-mcp-step-13-auth";
+const AUTH_DB = "learn-mcp-step-14-auth";
 
 export function fail(message: string): never {
   console.error(message);

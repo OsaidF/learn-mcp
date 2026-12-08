@@ -5,6 +5,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import orderFormHtml from "../../widgets/dist/order-form.html";
 import ordersTableHtml from "../../widgets/dist/orders-table.html";
 import salesChartHtml from "../../widgets/dist/sales-chart.html";
+import taskStatusHtml from "../../widgets/dist/task-status.html";
 
 // The widgets this server offers, as MCP Apps UI resources (ui://).
 //
@@ -37,6 +38,12 @@ export const WIDGETS = {
     name: "Order form",
     description: "Order form: opened by open_order_form; the user checks the order and saves it, which calls create_order.",
     html: orderFormHtml,
+  },
+  taskStatus: {
+    uri: "ui://stockroom/task-status.html",
+    name: "Report status",
+    description: "Report status: follows a sales report from generate_sales_report while it is built, then shows the finished report.",
+    html: taskStatusHtml,
   },
 } as const;
 

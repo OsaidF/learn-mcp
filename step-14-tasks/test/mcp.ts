@@ -81,10 +81,13 @@ export async function rpc2026<T>(
   token: string,
   method: string,
   params: Record<string, unknown> = {},
+  // The client's capabilities for this request, e.g. { extensions: { "io.modelcontextprotocol/tasks": {} } }.
+  clientCapabilities: Record<string, unknown> = {},
 ): Promise<{ result?: T; error?: { code: number; message: string } }> {
   const version = "2026-07-28";
-  // ...and, for a call on one named thing, its name or URI (Mcp-Name).
-  const name = method === "tools/call" ? params.name : method.startsWith("resources/") ? params.uri : undefined;
+  // ...and, for a call on one named thing, its name, URI or task ID (Mcp-Name).
+  const name =
+    method === "tools/call" ? params.name : method.startsWith("resources/") ? params.uri : method.startsWith("tasks/") ? params.taskId : undefined;
   const response = await exports.default.fetch(
     new Request(MCP_URL, {
       method: "POST",
@@ -107,7 +110,7 @@ export async function rpc2026<T>(
           _meta: {
             "io.modelcontextprotocol/protocolVersion": version,
             "io.modelcontextprotocol/clientInfo": { name: "learn-mcp-tests", version: "1.0.0" },
-            "io.modelcontextprotocol/clientCapabilities": {},
+            "io.modelcontextprotocol/clientCapabilities": clientCapabilities,
           },
         },
       }),

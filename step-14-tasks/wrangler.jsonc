@@ -42,7 +42,7 @@
 	// This is the deployed URL. `wrangler dev` overrides it with the localhost
 	// value in .dev.vars, and the tests set it in vitest.config.ts.
 	"vars": {
-		"BETTER_AUTH_URL": "https://learn-mcp-step-14.osaid-mcpserver.workers.dev",
+		"BETTER_AUTH_URL": "https://learn-mcp-step-14.osaidfarooqui2016.workers.dev",
 		// Which embedder turns text into vectors (src/embeddings/worker.ts):
 		// "workers-ai" is bge-m3 through the AI binding below. The tests set
 		// "test", an offline stand-in, in vitest.config.ts.
@@ -83,16 +83,20 @@
 	"hyperdrive": [
 		{
 			"binding": "HYPERDRIVE",
-			"id": "b0a04a247f30447a8f9a9abe715ca7e1"
+			"id": "b0790ef1573840a3a2e51485626e0f96"
 		},
 		{
 			// The enterprise retailer: Neon project learn-mcp-tenant-retailer,
-			// branch main (locally and in tests: its dev branch, from
+			// branch step-14 (locally and in tests: its dev branch, from
 			// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_TENANT_DB_RETAILER in .env).
-			// Created with:
-			//   npx wrangler hyperdrive create learn-mcp-step-07-tenant-retailer --caching-disabled 			//     --connection-string="<CONNECTOR_DIRECT_URL for that branch>"
+			// Step 14 has its own branch, copied from main, so its migrations and data
+			// never touch the main branch steps 7 to 13 are graded on. stockroom_app has
+			// its own password on it. Created with:
+			//   npx neonctl branches create --name step-14 --parent main --project-id <retailer project>
+			//   npx wrangler hyperdrive create learn-mcp-step-14-tenant-retailer --caching-disabled \
+			//     --connection-string="<CONNECTOR_DIRECT_URL for that branch>"
 			"binding": "TENANT_DB_RETAILER",
-			"id": "f1b1c281648c42f4be37aea2ffa90011"
+			"id": "f3fdfa6d6b1748098448023fdb0e7b12"
 		}
 	],
 	//
@@ -102,33 +106,33 @@
 	// (org:<orgId>:settings), so two companies can never share an entry. KV can
 	// be up to a minute stale in other locations after a change, which is fine
 	// for settings. Created with:
-	//   npx wrangler kv namespace create learn-mcp-step-07-tenant-kv
+	//   npx wrangler kv namespace create learn-mcp-step-14-tenant-kv
 	"kv_namespaces": [
 		{
 			"binding": "TENANT_KV",
-			"id": "bd0196a867cf4981977d24e817f19878"
+			"id": "cfe901bfc45e4b51a826889e47fa387e"
 		}
 	],
 	//
 	// Better Auth's database: users, sessions, OAuth clients and tokens, signing
 	// keys, companies (organizations) and memberships. D1 holds auth data only.
-	// Step 13 has its own, so it never changes the users step 12 is graded on.
+	// Step 14 has its own, so it never changes the users step 13 is graded on.
 	// It must: Better Auth encrypts its signing keys with BETTER_AUTH_SECRET, so
 	// two Workers with different secrets can't share one auth database (the
 	// second can't decrypt the first's key, and token exchange fails).
 	// Created with:
-	//   npx wrangler d1 create learn-mcp-step-13-auth
-	// then filled from step 12's (users, password hashes, companies, members),
-	// leaving out step 12's signing keys, sessions, rate limits and OAuth clients and tokens:
-	//   npx wrangler d1 export learn-mcp-step-12-auth --remote --output <file>
-	//   npx wrangler d1 execute learn-mcp-step-13-auth --remote --file <file>
+	//   npx wrangler d1 create learn-mcp-step-14-auth
+	// then filled from step 13's (users, password hashes, companies, members),
+	// leaving out step 13's signing keys, sessions, rate limits and OAuth clients and tokens:
+	//   npx wrangler d1 export learn-mcp-step-13-auth --remote --output <file>
+	//   npx wrangler d1 execute learn-mcp-step-14-auth --remote --file <file>
 	// Schema changes are numbered SQL files in migrations/, applied with:
-	//   npx wrangler d1 migrations apply learn-mcp-step-13-auth --local   (then --remote)
+	//   npx wrangler d1 migrations apply learn-mcp-step-14-auth --local   (then --remote)
 	"d1_databases": [
 		{
 			"binding": "AUTH_DB",
-			"database_name": "learn-mcp-step-13-auth",
-			"database_id": "ba85e485-1381-4398-a49d-8f8b4e882874",
+			"database_name": "learn-mcp-step-14-auth",
+			"database_id": "cf79408e-79ce-47ec-ac75-d47a986f8e2b",
 			"migrations_dir": "migrations"
 		}
 	],

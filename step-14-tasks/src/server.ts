@@ -4,6 +4,7 @@ import { registerAddPolicyDocument } from "./tools/add-policy-document";
 import { registerBulkImportOrders } from "./tools/bulk-import-orders";
 import { registerImportStatus } from "./tools/import-status";
 import { registerSalesReportTools } from "./tools/sales-report";
+import { registerSalesReportTask } from "./tools/sales-report-task";
 import { registerAnswerBusinessQuestion } from "./tools/answer-business-question";
 import { registerCompanyPlaybook } from "./tools/company-playbook";
 import { registerCompanySettings } from "./tools/company-settings";
@@ -82,6 +83,9 @@ export function createServer(): McpServer {
   // Year-end sales reports, built by a Cloudflare Workflow (src/reports/workflow.ts):
   // any member starts and follows one; an admin approves it for publishing.
   registerSalesReportTools(server);
+  // The same reports as MCP tasks (io.modelcontextprotocol/tasks): generate_sales_report
+  // returns a task to clients that support the extension, and tasks/get follows it.
+  registerSalesReportTask(server);
 
   registerWhoami(server, env.AUTH_DB);
   // Admins only: the handler checks the caller's current role.

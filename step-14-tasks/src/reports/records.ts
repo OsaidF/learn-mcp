@@ -3,7 +3,8 @@ import type { SalesReport } from "../schemas/sales-report";
 import { resolveTenant, type Refusal } from "../tenant/context";
 import { serviceIdentity } from "../tenant/service";
 import type { ReportParams } from "./params";
-import { type Page, type PageCursor, readPage } from "./aggregate";
+import { countOrders, type Page, type PageCursor, readPage } from "./aggregate";
+import { monthCount, periodLabel } from "./period";
 
 // Everything the sales-report Workflow reads from and writes to the databases.
 //
@@ -68,22 +69,90 @@ export async function isStillAdmin(authDb: D1Database, params: ReportParams, use
 
 // ------------------------------------------------------------------ writes
 
-/** queued -> running. */
-export async function markRunning(authDb: D1Database, params: ReportParams): Promise<void> {
-  await asService(authDb, params, "write", (tx) =>
+/**
+ * Counts the period's orders, so progress can say "page 2 of 4" and the
+ * confirmation can state the size, then moves the report on:
+ * queued -> running, or queued -> awaiting_confirmation when the user must
+ * confirm the size first. Returns the counts (saved as the step's result).
+ */
+export async function countAndStart(authDb: D1Database, params: ReportParams): Promise<{ orders: number; pages: number }> {
+  const counts = await asService(authDb, params, "write", async (tx) => {
+    const counted = await countOrders(tx, params.period);
+    await tx.queryForCompany(
+      `update sales_reports
+          set orders_total = $3, pages_total = $4,
+              status = case when $5::boolean then 'awaiting_confirmation' else 'running' end,
+              current_step = case when $5::boolean then 'waiting for the user to confirm the size' else 'reading orders' end
+        where org_id = $1 and report_id = $2::uuid and status = 'queued'`,
+      [params.reportId, counted.orders, counted.pages, params.askToConfirm],
+    );
+    return counted;
+  });
+  log(params, params.askToConfirm ? "awaiting confirmation" : "running", { period: periodLabel(params.period), ...counts });
+  return counts;
+}
+
+/** awaiting_confirmation -> running, once the user confirmed. False if it was no longer waiting (cancelled meanwhile). */
+export async function confirmReport(authDb: D1Database, params: ReportParams): Promise<boolean> {
+  const rows = await asService(authDb, params, "write", (tx) =>
     tx.queryForCompany(
       `update sales_reports set status = 'running', current_step = 'reading orders'
-        where org_id = $1 and report_id = $2::uuid and status = 'queued'`,
+        where org_id = $1 and report_id = $2::uuid and status = 'awaiting_confirmation'
+        returning 1`,
       [params.reportId],
     ),
   );
-  log(params, "running", { year: params.year });
+  if (rows.length > 0) log(params, "confirmed, running");
+  return rows.length > 0;
+}
+
+/** Every status a report can still be cancelled from. */
+const UNFINISHED = ["queued", "running", "awaiting_confirmation", "awaiting_approval"];
+
+/** Why a report waiting for confirmation was cancelled. */
+export type CancelReason = "declined" | "no_answer" | "starter_removed" | "someone_else";
+
+/** The words for each, written for the user and the model alike. */
+export function cancelReason(why: CancelReason, params: ReportParams): string {
+  const size = `${monthCount(params.period)}-month report (${periodLabel(params.period)})`;
+  switch (why) {
+    case "declined":
+      return `The user chose not to build the ${size}, so nothing was built.`;
+    case "no_answer":
+      return `Nobody confirmed the ${size} within a day, so it was cancelled. Start it again to build it.`;
+    case "starter_removed":
+      return `The user who started the ${size} was removed from the company while it waited for confirmation, so it was cancelled.`;
+    case "someone_else":
+      return `The answer to the ${size} did not come from the user who started it, so it was cancelled.`;
+  }
+}
+
+/** Any unfinished status -> cancelled, with the reason. True if this call cancelled it. */
+export async function cancelReport(authDb: D1Database, params: ReportParams, reason: string): Promise<boolean> {
+  const rows = await asService(authDb, params, "write", (tx) => cancelRow(tx, params.reportId, reason));
+  if (rows.length > 0) log(params, "cancelled", { reason });
+  return rows.length > 0;
+}
+
+/**
+ * The one cancelling UPDATE, also used by tasks/cancel (as the user, not the
+ * service). Only an unfinished report changes, so cancelling twice, or after
+ * the report finished, changes nothing. `from` narrows which statuses it may
+ * cancel from (tasks/cancel leaves a built report alone). Returns the rows it changed.
+ */
+export function cancelRow(tx: Tx, reportId: string, reason: string, from: readonly string[] = UNFINISHED) {
+  return tx.queryForCompany(
+    `update sales_reports set status = 'cancelled', reason = left($3, 500), finished_at = now(), current_step = null
+      where org_id = $1 and report_id = $2::uuid and status = any($4::text[])
+      returning 1`,
+    [reportId, reason, from],
+  );
 }
 
 /** Reads one page of orders and records that it was read. */
 export async function readReportPage(authDb: D1Database, params: ReportParams, pageNo: number, after: PageCursor | null): Promise<Page> {
   return asService(authDb, params, "write", async (tx) => {
-    const page = await readPage(tx, params.year, after);
+    const page = await readPage(tx, params.period, after);
     // greatest(): a page read twice (a retry) never moves the count backwards or past itself.
     await tx.queryForCompany(
       `update sales_reports set pages_done = greatest(pages_done, $3), current_step = $4
@@ -155,7 +224,7 @@ async function finish(authDb: D1Database, params: ReportParams, status: "refused
   await asService(authDb, params, "write", (tx) =>
     tx.queryForCompany(
       `update sales_reports set status = $3, reason = left($4, 500), finished_at = now(), current_step = null
-        where org_id = $1 and report_id = $2::uuid and status in ('queued', 'running', 'awaiting_approval')`,
+        where org_id = $1 and report_id = $2::uuid and status in ('queued', 'running', 'awaiting_confirmation', 'awaiting_approval')`,
       [params.reportId, status, reason],
     ),
   );

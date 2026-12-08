@@ -1,5 +1,6 @@
 import type { Tx } from "../db/tenant";
 import { REPORT_TOP, type SalesReport } from "../schemas/sales-report";
+import { monthsOf, type ReportPeriod, periodDates } from "./period";
 
 // The sales report's arithmetic, in two halves:
 //
@@ -43,8 +44,8 @@ export type PageTotals = {
 
 export type Page = { totals: PageTotals; next: PageCursor | null };
 
-// $1 company (added by tx.queryForCompany), $2 first day of the year, $3 first
-// day of the next year, $4 + $5 the cursor (NULL for the first page), $6 page size.
+// $1 company (added by tx.queryForCompany), $2 first day of the period, $3 first
+// day after it, $4 + $5 the cursor (NULL for the first page), $6 page size.
 //
 // ONE statement, so the page and its totals come from one snapshot of the data.
 // GROUPING SETS adds the page up four ways in one pass: by month, by product,
@@ -84,11 +85,24 @@ const PAGE_SQL = `
     join customers c on c.org_id = $1 and c.customer_id = l.customer_id
    group by grouping sets ((to_char(l.order_date, 'YYYY-MM')), (l.product_id), (l.customer_id), ())`;
 
-/** Reads and adds up one page of the year's orders, starting after `after` (null for the first page). */
-export async function readPage(tx: Tx, year: number, after: PageCursor | null): Promise<Page> {
+/** How many orders the period has, and so how many pages a run will read (at least one, even when empty). */
+export async function countOrders(tx: Tx, period: ReportPeriod): Promise<{ orders: number; pages: number }> {
+  const { start, end } = periodDates(period);
+  const [row] = await tx.queryForCompany(
+    "select count(*)::int as orders from orders where org_id = $1 and order_date >= $2::date and order_date < $3::date",
+    [start, end],
+  );
+  const orders = Number(row?.orders ?? 0);
+  // A full last page is followed by one more, empty read: that is how a run knows it has finished.
+  return { orders, pages: Math.floor(orders / PAGE_SIZE) + 1 };
+}
+
+/** Reads and adds up one page of the period's orders, starting after `after` (null for the first page). */
+export async function readPage(tx: Tx, period: ReportPeriod, after: PageCursor | null): Promise<Page> {
+  const { start, end } = periodDates(period);
   const rows = await tx.queryForCompany(PAGE_SQL, [
-    `${year}-01-01`,
-    `${year + 1}-01-01`,
+    start,
+    end,
     after?.date ?? null,
     after?.orderId ?? null,
     PAGE_SIZE,
@@ -117,7 +131,7 @@ export async function readPage(tx: Tx, year: number, after: PageCursor | null): 
 const dollars = (cents: number) => Math.round(cents) / 100;
 
 /** Merges every page's totals into the finished report. Pure, so retrying the step that calls it changes nothing. */
-export function buildReport(year: number, pages: readonly PageTotals[]): SalesReport {
+export function buildReport(period: ReportPeriod, pages: readonly PageTotals[]): SalesReport {
   const months = new Map<string, Counts>();
   const products = new Map<string, Counts & { name: string }>();
   const customers = new Map<string, Counts & { name: string }>(); // units unused for customers
@@ -142,15 +156,16 @@ export function buildReport(year: number, pages: readonly PageTotals[]): SalesRe
   const restCents = <T extends { cents: number }>(list: T[]) => list.slice(REPORT_TOP).reduce((sum, x) => sum + x.cents, 0);
 
   return {
-    year,
+    year: Number(period.from_month.slice(0, 4)),
+    from_month: period.from_month,
+    to_month: period.to_month,
     orders,
     units,
     revenue: dollars(cents),
     products: products.size,
     customers: customers.size,
-    // Every month of the year, so a month with no sales shows as a zero, not a gap.
-    months: Array.from({ length: 12 }, (_, i) => {
-      const month = `${year}-${String(i + 1).padStart(2, "0")}`;
+    // Every month of the period, so a month with no sales shows as a zero, not a gap.
+    months: monthsOf(period).map((month) => {
       const c = months.get(month) ?? { orders: 0, units: 0, cents: 0 };
       return { month, orders: c.orders, units: c.units, revenue: dollars(c.cents) };
     }),
