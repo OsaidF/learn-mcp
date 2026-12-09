@@ -1,0 +1,76 @@
+import { existsSync, readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { defineConfig } from "vitest/config";
+
+// The databases the sales tests use, from .env (your step-15 branch in Neon project learn-mcp-2; the
+// step-10, step-09, step-08, step-07, step-06 and step-05 branches are never touched). A variable already set in
+// the environment wins, so CI can point the tests elsewhere.
+// - CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: the connector
+//   role (stockroom_app). The Worker under test uses it through its HYPERDRIVE
+//   binding, exactly as in production, so the tests see what the role sees.
+// - MIGRATION_DATABASE_URL: the owner role, given to the tests only as
+//   TEST_OWNER_DATABASE_URL, to create and delete their throwaway companies.
+//   The Worker's own code never reads it.
+// With either missing, the tests that need Postgres are skipped and the rest
+// still run.
+const fileEnv = existsSync(".env") ? parseEnv(readFileSync(".env", "utf8")) : {};
+const setting = (name: string): string => process.env[name] ?? fileEnv[name] ?? "";
+const connectorUrl = setting("CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE");
+const ownerUrl = setting("MIGRATION_DATABASE_URL");
+const hasDatabase = Boolean(connectorUrl && ownerUrl);
+// The enterprise retailer's own database (its dev branch), for the cross-tier
+// tests: the connector for its TENANT_DB_RETAILER binding, and its owner for
+// seeding. Without both, the cross-tier tests are skipped.
+const retailerConnectorUrl = setting("CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_TENANT_DB_RETAILER");
+const retailerOwnerUrl = setting("TENANT_DB_RETAILER_MIGRATION_URL");
+const hasRetailer = Boolean(retailerConnectorUrl && retailerOwnerUrl);
+
+// The Cloudflare test plugin reads the local Hyperdrive connection string
+// from the process environment (as wrangler dev does), so put it there.
+// Without a database it points at a port nothing listens on; those tests are skipped.
+process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = hasDatabase
+  ? connectorUrl
+  : "postgres://nobody:none@127.0.0.1:9/none";
+process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_TENANT_DB_RETAILER = hasRetailer
+  ? retailerConnectorUrl
+  : "postgres://nobody:none@127.0.0.1:9/none";
+
+// Run the tests inside the real Workers runtime (workerd, via Miniflare),
+// using the same wrangler.jsonc as `wrangler dev` and `wrangler deploy`.
+export default defineConfig({
+  plugins: [
+    cloudflareTest(async () => ({
+      wrangler: { configPath: "./wrangler.jsonc" },
+      // No remote bindings: the AI binding would otherwise make every test run
+      // sign in to Cloudflare. The tests embed with the offline stand-in
+      // (EMBEDDINGS below), so they need no network and no account, as in CI.
+      remoteBindings: false,
+      miniflare: {
+        bindings: {
+          // A fixed test-only secret, so the tests don't depend on .dev.vars.
+          BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-0123456789",
+          // Tests talk to http://localhost:8787, not the deployed URL in wrangler.jsonc.
+          BETTER_AUTH_URL: "http://localhost:8787",
+          // The offline stand-in embedder (src/embeddings/test-embedder.ts): no
+          // network, no Cloudflare account, the same vectors on every run.
+          EMBEDDINGS: "test",
+          TEST_OWNER_DATABASE_URL: hasDatabase ? ownerUrl : "",
+          TEST_RETAILER_OWNER_DATABASE_URL: hasDatabase && hasRetailer ? retailerOwnerUrl : "",
+          // The auth schema, read here in Node and applied in test/setup.ts.
+          TEST_MIGRATIONS: await readD1Migrations("./migrations"),
+        },
+      },
+    })),
+  ],
+  test: {
+    setupFiles: ["./test/setup.ts"],
+    // Locally there is no Hyperdrive pool: every tool call opens a fresh
+    // TCP + TLS connection to Neon and logs in (over a second from far away),
+    // and each query is a full round trip. A test making several tool calls
+    // needs more than Vitest's 5-second default. Deployed, Hyperdrive keeps
+    // warm connections next to the database, so the same calls are far faster.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
+  },
+});

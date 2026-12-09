@@ -1,0 +1,8 @@
+{
+  "company": "Ali's company",
+  "documents": [
+    { "document_id": "discounts", "file": "discounts.md", "counts": true },
+    { "document_id": "returns", "file": "returns.md", "counts": true },
+    { "document_id": "credit-terms", "file": "credit-terms.md", "counts": true }
+  ]
+}
