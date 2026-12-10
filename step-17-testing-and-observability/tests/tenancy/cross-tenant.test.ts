@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { tenantKey } from "../../src/tenant/names";
 import type { TenantContext } from "../../src/tenant/context";
 import { encodeCursor } from "../../src/tools/cursor";
@@ -11,6 +11,7 @@ import { BASE, type Connection, call, connect, connectTo, cookieFrom } from "../
 import { seedPolicies } from "../policies";
 import { consumeOrderImports } from "../../src/import/consumer";
 import { fakeMessage } from "../queue";
+import { resetCallLimits } from "../limits";
 
 // THE CROSS-TENANT SUITE (book lesson 19.12; TENANCY.md section 6).
 //
@@ -137,6 +138,15 @@ afterAll(async () => {
     );
     await asOwner(order.map((table) => ({ text: `delete from ${table} where org_id = any($1::text[])`, params: [orgs] })), database);
   }
+});
+
+// Each test starts with both users' rate limits cleared. This suite makes many
+// writes as the same two users, and against CI's fast local Postgres they would
+// pass 20 a minute; a 429 would then hide whether isolation held. The limits
+// are tested on their own in tests/audit-and-limits.test.ts.
+beforeEach(async () => {
+  if (!hasTenantDatabases) return;
+  await Promise.all([resetCallLimits(as(ASH)), resetCallLimits(as(BIRCH))]);
 });
 
 describe.skipIf(!hasTenantDatabases)("the two companies", () => {
