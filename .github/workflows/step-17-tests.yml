@@ -1,0 +1,99 @@
+# Step 17: runs the whole test suite on every push and pull request that
+# touches step 17 (book: testing, evals and observability).
+#
+# - Type-checks the Worker and the widgets.
+# - Unit and widget tests: no database, seconds.
+# - Integration tests over MCP, INCLUDING the cross-tenant isolation suite
+#   (tests/tenancy/), against a throwaway Postgres 18 with pgvector set up by
+#   scripts/ci-databases.ts: a shared database and the enterprise retailer's
+#   own database, migrated by the same files as Neon, with a non-superuser
+#   owner and the NOLOGIN-then-LOGIN connector role, so row-level security is
+#   tested exactly as on Neon.
+#
+# Needs no secrets: no Neon, no Cloudflare account (the tests use local
+# bindings and the offline embedder), no Anthropic key. The evals
+# (npm run evals) are NOT run here: they cost money and depend on a model,
+# so they run by hand after a description change (evals/).
+name: "Step 17: tests"
+
+on:
+  push:
+    paths:
+      - "step-17-testing-and-observability/**"
+      - ".github/workflows/step-17-tests.yml"
+  pull_request:
+    paths:
+      - "step-17-testing-and-observability/**"
+      - ".github/workflows/step-17-tests.yml"
+
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the older run.
+concurrency:
+  group: step-17-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: step-17-testing-and-observability
+
+    services:
+      postgres:
+        # Postgres 18 with pgvector, like Neon.
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_PASSWORD: ci-superuser-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Only for scripts/ci-databases.ts, which makes the roles and databases below.
+      CI_SUPERUSER_URL: postgres://postgres:ci-superuser-only@localhost:5432/postgres
+      # What the tests read (vitest.config.ts), in place of .env.
+      MIGRATION_DATABASE_URL: postgres://stockroom_owner:ci-owner-only@localhost:5432/stockroom
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgres://stockroom_app:ci-connector-only@localhost:5432/stockroom
+      TENANT_DB_RETAILER_MIGRATION_URL: postgres://stockroom_owner:ci-owner-only@localhost:5432/retailer
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_TENANT_DB_RETAILER: postgres://stockroom_app:ci-connector-only@localhost:5432/retailer
+      EMBEDDINGS: test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # The version the scripts run on (they are .ts files Node runs directly).
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-17-testing-and-observability/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Unit and widget tests
+        run: npm run build:widgets && npx vitest run --project unit --project widgets
+
+      - name: Set up the throwaway databases
+        run: node scripts/ci-databases.ts
+
+      - name: Integration tests (MCP, isolation, queues, Workflow, Tasks, Events)
+        # The widgets are built first: their bundles are served as ui:// resources.
+        run: npm run build:widgets && npx vitest run --project integration --reporter=default --reporter=json --outputFile.json=integration.json
+
+      - name: Cross-tenant suite ran and passed (not skipped)
+        # The database tests skip themselves when a setting is missing, so
+        # green could mean skipped. This fails unless tests/tenancy/ really ran.
+        if: ${{ !cancelled() }}
+        run: node scripts/ci-check-isolation.ts integration.json
