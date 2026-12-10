@@ -52,7 +52,7 @@ await asSuperuser("postgres", [
      if not exists (select 1 from pg_roles where rolname = 'stockroom_owner') then
        create role stockroom_owner login createrole password '${OWNER_PASSWORD}';
      end if;
-   end $`,
+   end $$`,
   // Separate, so a role left by an earlier run of this script gets it too.
   "alter role stockroom_owner bypassrls",
 ]);
