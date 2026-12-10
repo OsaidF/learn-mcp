@@ -6,8 +6,15 @@ Each entry says what a **client** will notice (tools, widgets, sign-in) separate
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-11
+
+### Clients
+- No changes: same tools, widgets and skills as 1.0.0. No need to reconnect.
+
 ### Operators
 - The release gate skips the tool-choice evals, with a warning on the run and before the production approval, when the Claude API is out of credits (`run-evals.ts` exits 3). Any other eval failure still blocks the release. Set the repository variable `EVALS_SKIP_WHEN_NO_CREDITS=false` to block on no credits too.
+- Fixed: `deploy-production` failed at its first step when the evals had been skipped, because the warning step ran before the code was checked out. It now runs after checkout.
+- First release through the CI pipeline (10% canary, then promotion).
 
 ## [1.0.0] - 2026-12-10
 

@@ -267,13 +267,14 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
     steps:
+      - uses: actions/checkout@v4
+
+      # After checkout: every run step starts in step-18-deploy-and-test, which checkout creates.
       - name: Evals were skipped for this release
         if: needs.release-gate.outputs.evals == 'skipped-no-credits'
         run: |
           echo "::warning title=Released without evals::The release gate skipped the tool-choice evals (no Claude credits). Watch tool choice closely during the canary and run npm run evals once credits are back."
           echo "### ⚠️ This release was approved without the tool-choice evals (no Claude credits)" >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
