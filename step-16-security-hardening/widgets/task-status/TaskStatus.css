@@ -1,0 +1,175 @@
+/* The report status widget. Progress and the month sparks use the same blue
+   as the sales chart (checked there against light and dark backgrounds);
+   everything else is in the host's own colours. */
+:root {
+  --task-accent: light-dark(#257de0, #338ced);
+  --task-track: var(--sr-surface);
+}
+
+.task-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+
+.task-title {
+  margin: 0;
+  font-size: var(--font-heading-sm-size, 16px);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+.task-subtitle {
+  margin: 0 0 4px;
+  font-size: var(--sr-text-sm);
+  font-weight: var(--font-weight-semibold, 600);
+}
+
+/* The status chip: words carry the meaning, colour only supports it. */
+.task-chip {
+  font-size: var(--sr-text-sm);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--sr-border);
+  background: var(--sr-surface);
+}
+
+.task-chip--failed,
+.task-chip--refused,
+.task-chip--expired {
+  color: var(--sr-danger);
+}
+
+.task-progress p {
+  margin: 4px 0 0;
+}
+
+.task-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--task-track);
+  border: 1px solid var(--sr-border);
+  overflow: hidden;
+}
+
+.task-bar-fill {
+  height: 100%;
+  background: var(--task-accent);
+  transition: width 0.4s ease;
+}
+
+/* Before the run has counted its pages: a moving stripe instead of a number. */
+.task-bar-fill--unknown {
+  width: 30%;
+  animation: task-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes task-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .task-bar-fill,
+  .task-bar-fill--unknown {
+    transition: none;
+    animation: none;
+  }
+}
+
+.task-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.task-totals div {
+  padding: 8px 10px;
+  border-radius: var(--sr-radius);
+  background: var(--sr-surface);
+}
+
+.task-totals dt {
+  font-size: var(--sr-text-sm);
+  color: var(--sr-text-muted);
+}
+
+.task-totals dd {
+  margin: 0;
+  font-size: var(--font-heading-sm-size, 18px);
+  font-weight: var(--font-weight-semibold, 600);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-months {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--sr-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-months caption {
+  text-align: left;
+  padding-bottom: 4px;
+}
+
+.task-months th,
+.task-months td {
+  padding: 3px 6px;
+  text-align: right;
+  border-bottom: 1px solid var(--sr-border);
+}
+
+.task-months th:first-child {
+  text-align: left;
+  font-weight: normal;
+}
+
+.task-months td:last-child {
+  width: 30%;
+  text-align: left;
+}
+
+.task-spark {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--task-accent);
+}
+
+.task-tops {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.task-top {
+  margin: 0;
+  padding-left: 1.4em;
+  font-size: var(--sr-text-sm);
+}
+
+.task-top li span {
+  display: inline-block;
+}
+
+.task-top li {
+  display: list-item;
+}
+
+.task-top li > span:first-child {
+  min-width: 60%;
+}
+
+.task-num {
+  font-variant-numeric: tabular-nums;
+  float: right;
+}
