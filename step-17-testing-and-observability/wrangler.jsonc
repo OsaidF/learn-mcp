@@ -54,6 +54,13 @@
 			"head_sampling_rate": 1
 		}
 	},
+	// The secrets the Worker needs (values set with `wrangler secret put`, and
+	// locally in .dev.vars). Listing them here makes `wrangler types` type them
+	// from this list instead of guessing from .dev.vars, which CI doesn't have,
+	// and makes `wrangler dev` warn when one is missing.
+	"secrets": {
+		"required": ["BETTER_AUTH_SECRET", "CONFIRMATION_KEY"]
+	},
 	// Plain settings (not secrets). BETTER_AUTH_URL is this Worker's public URL,
 	// with no trailing slash: tokens are issued by <url>/api/auth for <url>/mcp.
 	// This is the deployed URL. `wrangler dev` overrides it with the localhost

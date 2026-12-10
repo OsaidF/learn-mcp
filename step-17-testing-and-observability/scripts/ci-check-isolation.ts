@@ -5,11 +5,15 @@
 // tests/tenancy/ passed and none was skipped.
 //
 //   node scripts/ci-check-isolation.ts integration.json
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 type Report = { testResults: { name: string; assertionResults: { status: string; fullName: string }[] }[] };
 
 const file = process.argv[2] ?? "integration.json";
+if (!existsSync(file)) {
+  console.error(`No ${file}: the integration tests didn't finish, so the cross-tenant suite didn't run. See the integration step's log.`);
+  process.exit(1);
+}
 const report = JSON.parse(readFileSync(file, "utf8")) as Report;
 const isolation = report.testResults.filter((suite) => suite.name.replaceAll("\\", "/").includes("/tests/tenancy/"));
 const tests = isolation.flatMap((suite) => suite.assertionResults);

@@ -89,11 +89,14 @@ jobs:
         run: node scripts/ci-databases.ts
 
       - name: Integration tests (MCP, isolation, queues, Workflow, Tasks, Events)
+        id: integration
         # The widgets are built first: their bundles are served as ui:// resources.
         run: npm run build:widgets && npx vitest run --project integration --reporter=default --reporter=json --outputFile.json=integration.json
 
       - name: Cross-tenant suite ran and passed (not skipped)
         # The database tests skip themselves when a setting is missing, so
         # green could mean skipped. This fails unless tests/tenancy/ really ran.
-        if: ${{ !cancelled() }}
+        # It runs even when some integration test failed (to say whether
+        # isolation held), but not when the integration step never ran.
+        if: ${{ !cancelled() && (steps.integration.outcome == 'success' || steps.integration.outcome == 'failure') }}
         run: node scripts/ci-check-isolation.ts integration.json
