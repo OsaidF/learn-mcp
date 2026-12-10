@@ -6,10 +6,12 @@
 //   CI_SUPERUSER_URL=postgres://postgres:<pw>@localhost:5432/postgres node scripts/ci-databases.ts
 //
 // What it makes, to look like Neon as far as the tests can tell:
-//   stockroom_owner  the owner role. LOGIN, CREATEROLE, but NOT a superuser,
-//                    like Neon's neondb_owner. This matters: a superuser
-//                    ignores row-level security and REVOKE, so tests of
-//                    either would pass or fail for the wrong reason.
+//   stockroom_owner  the owner role, like Neon's neondb_owner: LOGIN,
+//                    CREATEROLE and BYPASSRLS (Neon's owner bypasses
+//                    row-level security, migration 0006, and the tests' setup
+//                    relies on it to seed many companies), but NOT a superuser:
+//                    a superuser also ignores REVOKE, so the tests that the
+//                    owner can't TRUNCATE audit_log would mean nothing.
 //   stockroom        the shared database        (MIGRATION_DATABASE_URL)
 //   retailer         the enterprise company's    (TENANT_DB_RETAILER_MIGRATION_URL)
 // Then it installs pgvector in both (an extension needs the superuser here;
@@ -50,7 +52,9 @@ await asSuperuser("postgres", [
      if not exists (select 1 from pg_roles where rolname = 'stockroom_owner') then
        create role stockroom_owner login createrole password '${OWNER_PASSWORD}';
      end if;
-   end $$`,
+   end $`,
+  // Separate, so a role left by an earlier run of this script gets it too.
+  "alter role stockroom_owner bypassrls",
 ]);
 for (const database of ["stockroom", "retailer"]) {
   const exists = await (async () => {
