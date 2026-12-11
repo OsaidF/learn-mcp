@@ -1,0 +1,525 @@
+/*
+ * Styles for the widget library (widgets/shared/components). Everything comes
+ * from the --sr-* variables in ../styles.css, which take the host's own
+ * colours, fonts and radii (MCP Apps standard names) and fall back for hosts
+ * that send none. So every component matches Claude, ChatGPT and any other
+ * host, in light and dark, and they all match each other.
+ */
+
+/* --- Panel ------------------------------------------------------------------ */
+
+.sr-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 6px 16px;
+  margin-bottom: 10px;
+}
+
+.sr-title {
+  margin: 0;
+  font-size: var(--sr-text-lg);
+  font-weight: var(--sr-weight-strong);
+  line-height: 1.3;
+}
+
+.sr-subtitle {
+  margin: 0 0 4px;
+  font-size: var(--sr-text-sm);
+  font-weight: var(--sr-weight-strong);
+}
+
+.sr-panel p {
+  margin: 8px 0 0;
+}
+
+/* A headline number at the top of a panel (the period's revenue). */
+.sr-hero {
+  font-size: var(--sr-text-xl);
+  font-weight: var(--sr-weight-strong);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+/* --- Buttons ---------------------------------------------------------------- */
+
+.sr-button,
+.sr-segmented button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.sr-button {
+  padding: 6px 12px;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius-sm);
+  background: transparent;
+}
+
+.sr-button:hover:not(:disabled) {
+  background: var(--sr-surface);
+}
+
+.sr-button:disabled,
+.sr-segmented button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.sr-button--small {
+  padding: 3px 10px;
+  font-size: var(--sr-text-sm);
+}
+
+/* The one action that saves: solid, in the host's inverse colours, so it
+   stands apart and stays readable in light and dark. */
+.sr-button--primary {
+  background: var(--sr-inverse-bg);
+  color: var(--sr-inverse-text);
+  border-color: transparent;
+  font-weight: var(--sr-weight-strong);
+  padding: 8px 16px;
+}
+
+.sr-button--primary:hover:not(:disabled) {
+  background: var(--sr-inverse-bg);
+}
+
+.sr-segmented {
+  display: inline-flex;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius-sm);
+  overflow: hidden;
+}
+
+.sr-segmented button {
+  font-size: var(--sr-text-sm);
+  padding: 4px 12px;
+  border: none;
+  background: transparent;
+}
+
+.sr-segmented button + button {
+  border-left: 1px solid var(--sr-border);
+}
+
+.sr-segmented button[aria-pressed="true"] {
+  background: var(--sr-surface);
+  font-weight: var(--sr-weight-strong);
+}
+
+/* --- KPI cards -------------------------------------------------------------- */
+
+.sr-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.sr-kpi {
+  padding: 8px 10px;
+  border-radius: var(--sr-radius);
+  background: var(--sr-surface);
+}
+
+.sr-kpi dt {
+  font-size: var(--sr-text-sm);
+  color: var(--sr-text-muted);
+}
+
+.sr-kpi dd {
+  margin: 0;
+}
+
+.sr-kpi-value {
+  font-size: var(--sr-text-lg);
+  font-weight: var(--sr-weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-kpi-change {
+  font-size: var(--sr-text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--sr-text-muted);
+}
+
+.sr-kpi-change.up {
+  color: var(--sr-success);
+}
+
+.sr-kpi-change.down {
+  color: var(--sr-danger);
+}
+
+/* --- Data table ------------------------------------------------------------- */
+
+/* At most about 12 rows high; longer tables scroll inside the widget, with
+   the header row kept in view, instead of pushing the chat far down. */
+.sr-table-scroll {
+  max-height: 440px;
+  overflow: auto;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+}
+
+.sr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--sr-text-sm);
+}
+
+.sr-table th,
+.sr-table td {
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--sr-border);
+}
+
+.sr-table.compact th,
+.sr-table.compact td {
+  padding: 3px 6px;
+}
+
+.sr-table-scroll .sr-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.sr-table thead th {
+  font-weight: var(--sr-weight-strong);
+  white-space: nowrap;
+}
+
+.sr-table-scroll .sr-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--sr-surface);
+}
+
+.sr-table tbody tr:hover {
+  background: var(--sr-surface);
+}
+
+.sr-table caption {
+  text-align: left;
+  padding-bottom: 4px;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--sr-mono);
+  white-space: nowrap;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.sr-sort {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  border: none;
+  background: none;
+  font-weight: inherit;
+}
+
+th.num .sr-sort {
+  text-align: right;
+}
+
+/* A thin bar inside a table cell (a report's months). */
+.sr-spark {
+  display: block;
+  height: 6px;
+  margin-top: 5px;
+  border-radius: 3px;
+  background: var(--sr-series);
+}
+
+/* Narrow hosts (a phone, a side panel): drop the columns marked narrowHidden. */
+@media (max-width: 520px) {
+  .narrow-hidden {
+    display: none;
+  }
+}
+
+/* --- Charts ----------------------------------------------------------------- */
+
+.sr-chart {
+  position: relative;
+  width: 100%;
+}
+
+.sr-chart svg {
+  display: block;
+  overflow: visible;
+}
+
+.sr-grid {
+  stroke: var(--sr-border);
+  stroke-width: 1;
+  opacity: 0.6;
+}
+
+.sr-axis {
+  fill: var(--sr-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-mark {
+  fill: var(--sr-series);
+}
+
+.sr-mark.active {
+  fill: var(--sr-series-active);
+}
+
+/* A projection: outlined and dashed, never solid like a recorded value. */
+.sr-mark.projected {
+  fill: transparent;
+  stroke: var(--sr-series);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.sr-hit {
+  fill: transparent;
+  outline: none;
+}
+
+.sr-hit:focus-visible {
+  stroke: var(--sr-ring);
+  stroke-width: 2;
+}
+
+.sr-ranked {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px; /* the gap between neighbouring bars */
+}
+
+.sr-ranked li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(80px, 34%) 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  border-radius: 4px;
+}
+
+.sr-ranked li:focus-visible {
+  outline: 2px solid var(--sr-ring);
+  outline-offset: 1px;
+}
+
+.sr-ranked-label {
+  font-size: var(--sr-text-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sr-ranked li.rest .sr-ranked-label {
+  color: var(--sr-text-muted);
+}
+
+.sr-ranked-track {
+  height: 14px;
+  font-size: var(--sr-text-sm);
+}
+
+/* Square at the baseline (left), 4px rounded at the data end (right). */
+.sr-ranked-bar {
+  display: block;
+  height: 100%;
+  background: var(--sr-series);
+  border-radius: 0 4px 4px 0;
+}
+
+.sr-ranked-bar.active {
+  background: var(--sr-series-active);
+}
+
+.sr-ranked-value {
+  font-size: var(--sr-text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  min-width: 72px;
+}
+
+.sr-tooltip {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, -100%);
+  display: grid;
+  gap: 2px;
+  padding: 6px 10px;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius);
+  background: var(--sr-raised);
+  box-shadow: var(--shadow-sm, 0 2px 8px rgb(0 0 0 / 0.12));
+  font-size: var(--sr-text-sm);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Below the row, so the first row's tooltip doesn't cover the controls. */
+.sr-tooltip.below {
+  left: 50%;
+  top: 100%;
+  transform: translate(-50%, 4px);
+}
+
+.sr-chart-table {
+  margin-top: 12px;
+  font-size: var(--sr-text-sm);
+}
+
+.sr-chart-table summary {
+  cursor: pointer;
+  color: var(--sr-text-muted);
+}
+
+.sr-chart-table table {
+  margin-top: 6px;
+}
+
+/* --- Form ------------------------------------------------------------------- */
+
+/* Native controls follow color-scheme, so they switch with the host's theme. */
+.sr-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.sr-field {
+  display: grid;
+  gap: 4px;
+  font-size: var(--sr-text-sm);
+  color: var(--sr-text-muted);
+}
+
+.sr-field.grow {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.sr-field select,
+.sr-field input {
+  font: inherit;
+  font-size: var(--sr-text-md);
+  color: var(--sr-text);
+  background: transparent;
+  border: 1px solid var(--sr-border);
+  border-radius: var(--sr-radius-sm);
+  padding: 6px 8px;
+  min-width: 0;
+}
+
+.sr-field select:disabled,
+.sr-field input:disabled {
+  opacity: 0.7;
+}
+
+.sr-notice {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: var(--sr-radius);
+  background: var(--sr-warning-bg);
+  color: var(--sr-warning-text);
+  font-size: var(--sr-text-sm);
+}
+
+.sr-form-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--sr-border);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Report ----------------------------------------------------------------- */
+
+.sr-chip {
+  font-size: var(--sr-text-sm);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--sr-border);
+  background: var(--sr-surface);
+  white-space: nowrap;
+}
+
+.sr-chip--good {
+  color: var(--sr-success);
+}
+
+.sr-chip--danger {
+  color: var(--sr-danger);
+}
+
+.sr-progress p {
+  margin: 4px 0 0;
+}
+
+.sr-progress-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--sr-surface);
+  border: 1px solid var(--sr-border);
+  overflow: hidden;
+}
+
+.sr-progress-fill {
+  height: 100%;
+  background: var(--sr-series);
+  transition: width 0.4s ease;
+}
+
+/* Before the size is known: a moving stripe instead of a number. */
+.sr-progress-fill.unknown {
+  width: 30%;
+  animation: sr-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes sr-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sr-progress-fill,
+  .sr-progress-fill.unknown {
+    transition: none;
+    animation: none;
+  }
+}
+
+.sr-report-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}

@@ -1,0 +1,4 @@
+{
+  "about": "The last accepted full run of evals/tool-choice.json (step 18). scripts/run-evals.ts fails a full run that passes fewer cases than this or the pass mark, whichever is higher, so the CI pipeline blocks a production release when the pass rate drops. Starts at the pass mark (27 of 30). Raise it by hand, in its own reviewed commit, after a better run you accept; never lower it to make a release pass.",
+  "passed": 27
+}

@@ -1,0 +1,58 @@
+/* The order form's own layout: one grid row per product line. Fields,
+   buttons, the notice and the footer come from the widget library
+   (../shared/components/components.css). */
+
+.order-lines {
+  margin: 14px 0 0;
+  padding: 0;
+  border: none;
+  display: grid;
+  gap: 6px;
+}
+
+.order-lines legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: var(--sr-weight-strong);
+}
+
+.order-line {
+  display: grid;
+  grid-template-columns: 1fr 84px 88px 32px;
+  align-items: end;
+  gap: 8px;
+}
+
+.order-line-total {
+  padding-bottom: 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.order-remove {
+  padding: 6px 0;
+  margin-bottom: 1px;
+}
+
+.order-add {
+  justify-self: start;
+}
+
+.order-total {
+  font-size: var(--sr-text-lg);
+  margin-left: 6px;
+}
+
+.order-receipt-total {
+  text-align: right;
+}
+
+/* Narrow hosts: drop the line total; the footer still shows the order's. */
+@media (max-width: 420px) {
+  .order-line {
+    grid-template-columns: 1fr 72px 32px;
+  }
+  .order-line-total {
+    display: none;
+  }
+}

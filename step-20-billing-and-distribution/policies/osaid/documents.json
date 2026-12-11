@@ -1,0 +1,14 @@
+{
+  "company": "Osaid's company",
+  "documents": [
+    { "document_id": "discounts", "file": "discounts.md", "counts": true },
+    { "document_id": "returns", "file": "returns.md", "counts": true },
+    { "document_id": "credit-terms", "file": "credit-terms.md", "counts": true },
+    {
+      "document_id": "holiday-promo-email-2025",
+      "file": "holiday-promo-email-2025.md",
+      "counts": false,
+      "reason": "An old promotion email, not a policy: its 25% discount and 60-day returns ended on 31 January 2026."
+    }
+  ]
+}

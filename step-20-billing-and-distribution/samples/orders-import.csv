@@ -1,0 +1,13 @@
+order_ref,order_date,customer_email,product,quantity
+LEG-2025-001,2025-11-03,buying@beanthere.coffee,Caramel Syrup 750ml,6
+LEG-2025-001,2025-11-03,buying@beanthere.coffee,Chai Concentrate 1L,4
+LEG-2025-002,2025-11-05,orders@bluebirdclub.com,Compostable Straws (200),10
+LEG-2025-003,2025-11-07,team@cedarandsteam.com,"Bulk Pallet of Cups (5000)",1
+LEG-2025-004,2025-11-09,buying@beanthere.coffee,Unicorn Foam Topping 1L,12
+LEG-2025-005,2025-11-10,hello@unknown-cafe.test,Caramel Syrup 750ml,2
+LEG-2025-006,2025-11-12,orders@bluebirdclub.com,Chai Concentrate 1L,0
+LEG-2025-007,2025-11-31,team@cedarandsteam.com,Caramel Syrup 750ml,3
+LEG-2025-008,2025-11-14,orders@bluebirdclub.com,Caramel Syrup 750ml,5
+LEG-2025-008,2025-11-15,orders@bluebirdclub.com,Compostable Straws (200),5
+,2025-11-16,buying@beanthere.coffee,Chai Concentrate 1L,2
+LEG-2025-009,2025-11-18,team@cedarandsteam.com,Compostable Straws (200),8
