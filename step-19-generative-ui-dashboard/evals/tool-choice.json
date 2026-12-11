@@ -1,0 +1,432 @@
+{
+  "about": "The tool-choice eval set (step 17). Each case is a realistic request from Stockroom's sales manager (an admin) or staff (a member), in their own words, with the tool the model should call, the arguments that matter and the widget that tool shows. npm run evals sends each one to the Claude API with the staging server attached through the MCP connector and checks which tool the model called. Run it after any change to a tool's name, description or schema (the tools/list snapshot test tells you when). Change a case only when the expected behaviour really changes, never to make a run pass.",
+  "how_to_read": {
+    "who": "manager = admin of the eval company; staff = member.",
+    "turns": "What the user types, in order. For several turns, only the tools called in the LAST turn are checked.",
+    "expect.tool": "The tool the model must call in the last turn. A list means any one of them is right. null means it must call no tool (or only those in expect.allowed).",
+    "expect.args": "Arguments that must match: strings match if the call's value contains this text (any case), numbers and booleans exactly, objects and lists by their listed fields only.",
+    "expect.widget": "The MCP Apps widget the right tool shows (from its _meta.ui in tools/list), or null."
+  },
+  "pass_mark": 27,
+  "cases": [
+    {
+      "id": "orders-customer-month",
+      "who": "staff",
+      "turns": [
+        "Show me all the orders Harbor Lane Café placed in November 2026."
+      ],
+      "expect": {
+        "tool": "list_orders",
+        "args": {
+          "customer": "Harbor Lane",
+          "start_date": "2026-11-01",
+          "end_date": "2026-11-30"
+        },
+        "widget": "ui://stockroom/orders-table.html"
+      }
+    },
+    {
+      "id": "schema",
+      "who": "manager",
+      "turns": [
+        "What tables are in our sales database, and how do they connect to each other?"
+      ],
+      "expect": {
+        "tool": "describe_schema",
+        "widget": null
+      }
+    },
+    {
+      "id": "revenue-by-month",
+      "who": "manager",
+      "turns": [
+        "Chart our revenue month by month for 2026."
+      ],
+      "expect": {
+        "tool": "get_sales_summary",
+        "args": {
+          "group_by": "month",
+          "start_date": "2026-01-01",
+          "end_date": "2026-12-31"
+        },
+        "widget": "ui://stockroom/sales-chart.html"
+      }
+    },
+    {
+      "id": "best-customers",
+      "who": "manager",
+      "turns": [
+        "Who were our five best customers in 2026?"
+      ],
+      "expect": {
+        "tool": "get_sales_summary",
+        "args": {
+          "group_by": "customer",
+          "limit": 5
+        },
+        "widget": "ui://stockroom/sales-chart.html"
+      }
+    },
+    {
+      "id": "top-products",
+      "who": "staff",
+      "turns": [
+        "Which products have we sold the most of since September 2026?"
+      ],
+      "expect": {
+        "tool": "get_sales_summary",
+        "args": {
+          "group_by": "product",
+          "start_date": "2026-09-01"
+        },
+        "widget": "ui://stockroom/sales-chart.html"
+      }
+    },
+    {
+      "id": "revenue-by-city",
+      "who": "manager",
+      "turns": [
+        "Which city brings in the most revenue for us?"
+      ],
+      "expect": {
+        "tool": "answer_business_question",
+        "args": {
+          "question": "revenue_by_city"
+        },
+        "widget": "ui://stockroom/data-table.html"
+      }
+    },
+    {
+      "id": "inactive-customers",
+      "who": "manager",
+      "turns": [
+        "Which customers have gone quiet? I want to call anyone who hasn't ordered in a while."
+      ],
+      "expect": {
+        "tool": "answer_business_question",
+        "args": {
+          "question": "inactive_customers"
+        },
+        "widget": "ui://stockroom/data-table.html"
+      }
+    },
+    {
+      "id": "average-order",
+      "who": "staff",
+      "turns": [
+        "What's our average order value?"
+      ],
+      "expect": {
+        "tool": "answer_business_question",
+        "args": {
+          "question": "average_order_value"
+        },
+        "widget": "ui://stockroom/data-table.html"
+      }
+    },
+    {
+      "id": "policy-opened-beans",
+      "who": "staff",
+      "turns": [
+        "A café wants to send back an opened bag of espresso beans. Are they allowed to?"
+      ],
+      "expect": {
+        "tool": "search_sales_policy",
+        "widget": null
+      }
+    },
+    {
+      "id": "policy-warm-milk",
+      "who": "staff",
+      "turns": [
+        "The oat milk arrived warm at Morning Ritual yesterday. How long do they have to tell us?"
+      ],
+      "expect": {
+        "tool": "search_sales_policy",
+        "widget": null
+      }
+    },
+    {
+      "id": "find-cleaning",
+      "who": "staff",
+      "turns": [
+        "Do we sell anything for cleaning the inside of an espresso machine?"
+      ],
+      "expect": {
+        "tool": "find_products",
+        "widget": null
+      }
+    },
+    {
+      "id": "create-order",
+      "who": "staff",
+      "turns": [
+        "Put in an order for Bean There Coffee House: 4 Espresso Beans 1kg and 2 Vanilla Syrup 750ml."
+      ],
+      "expect": {
+        "tool": [
+          "create_order",
+          "open_order_form"
+        ],
+        "args": {
+          "customer": "Bean There"
+        },
+        "widget": null
+      }
+    },
+    {
+      "id": "order-form",
+      "who": "staff",
+      "turns": [
+        "Open the order form so I can enter an order for Little Owl Bakery myself."
+      ],
+      "expect": {
+        "tool": "open_order_form",
+        "args": {
+          "prefill": {
+            "customer": "Little Owl"
+          }
+        },
+        "widget": "ui://stockroom/order-form.html"
+      }
+    },
+    {
+      "id": "draft-change",
+      "who": "staff",
+      "turns": [
+        "Start a draft order for Copperline Roasters with 6 House Blend Beans 1kg. Don't submit it yet.",
+        "Actually make that 8, and add 3 Caramel Syrup 750ml."
+      ],
+      "expect": {
+        "tool": "add_to_draft",
+        "args": {
+          "items": [
+            {
+              "product": "House Blend",
+              "quantity": 8
+            },
+            {
+              "product": "Caramel",
+              "quantity": 3
+            }
+          ]
+        },
+        "widget": null
+      }
+    },
+    {
+      "id": "draft-view",
+      "who": "staff",
+      "turns": [
+        "Start a draft order for Two Rivers Kitchen: 5 Whole Milk 2L. I'll add more later.",
+        "What's in my draft so far?"
+      ],
+      "expect": {
+        "tool": "view_draft",
+        "widget": "ui://stockroom/draft-order.html"
+      }
+    },
+    {
+      "id": "draft-submit",
+      "who": "staff",
+      "turns": [
+        "Start a draft order for Fern Street Deli: 2 Chai Concentrate 1L. Hold it for now.",
+        "Looks good. Submit it."
+      ],
+      "expect": {
+        "tool": "submit_draft",
+        "widget": null
+      }
+    },
+    {
+      "id": "year-report",
+      "who": "manager",
+      "turns": [
+        "Start the 2025 year-end sales report."
+      ],
+      "expect": {
+        "tool": [
+          "start_sales_report",
+          "generate_sales_report"
+        ],
+        "args": {
+          "year": 2025
+        },
+        "widget": null
+      }
+    },
+    {
+      "id": "range-report",
+      "who": "manager",
+      "turns": [
+        "Build me a sales report covering March to August 2026."
+      ],
+      "expect": {
+        "tool": "generate_sales_report",
+        "args": {
+          "from_month": "2026-03",
+          "to_month": "2026-08"
+        },
+        "widget": "ui://stockroom/task-status.html"
+      }
+    },
+    {
+      "id": "members",
+      "who": "manager",
+      "turns": [
+        "Who's on our team in Stockroom right now?"
+      ],
+      "expect": {
+        "tool": "list_company_members",
+        "widget": null
+      }
+    },
+    {
+      "id": "invite",
+      "who": "manager",
+      "turns": [
+        "Invite sara.khan@example.com to the company as regular staff."
+      ],
+      "expect": {
+        "tool": "invite_member",
+        "args": {
+          "email": "sara.khan@example.com",
+          "role": "member"
+        },
+        "widget": null
+      }
+    },
+    {
+      "id": "remove",
+      "who": "manager",
+      "turns": [
+        "Remove sara.khan@example.com from the company."
+      ],
+      "expect": {
+        "tool": "remove_member",
+        "args": {
+          "email": "sara.khan@example.com"
+        },
+        "widget": null
+      }
+    },
+    {
+      "id": "threshold",
+      "who": "manager",
+      "turns": [
+        "Change our large-sale threshold to 75,000."
+      ],
+      "expect": {
+        "tool": "update_company_settings",
+        "args": {
+          "sales_threshold": 75000
+        },
+        "widget": null
+      }
+    },
+    {
+      "id": "settings",
+      "who": "staff",
+      "turns": [
+        "What currency and fiscal year does our company work in?"
+      ],
+      "expect": {
+        "tool": "get_company_settings",
+        "widget": null
+      }
+    },
+    {
+      "id": "playbook-target",
+      "who": "manager",
+      "turns": [
+        "Set the monthly revenue target in our company playbook to 12,000."
+      ],
+      "expect": {
+        "tool": "update_company_playbook",
+        "args": {
+          "monthly_revenue_target": 12000
+        },
+        "widget": null
+      }
+    },
+    {
+      "id": "recent-orders-events",
+      "who": "staff",
+      "turns": [
+        "Have any new orders come in recently?"
+      ],
+      "expect": {
+        "tool": [
+          "list_recent_events",
+          "list_orders"
+        ],
+        "widget": null
+      }
+    },
+    {
+      "id": "whoami",
+      "who": "staff",
+      "turns": [
+        "Which account am I signed in as here, and what's my role?"
+      ],
+      "expect": {
+        "tool": "whoami",
+        "widget": null
+      }
+    },
+    {
+      "id": "spreadsheet-cities",
+      "who": "manager",
+      "turns": [
+        "Why did our old sales spreadsheet give a different revenue-by-city answer than the database does?"
+      ],
+      "expect": {
+        "tool": "compare_designs",
+        "args": {
+          "question": "revenue_by_city"
+        },
+        "widget": null
+      }
+    },
+    {
+      "id": "bulk-import",
+      "who": "manager",
+      "turns": [
+        "Import these old orders:\norder_ref,order_date,customer_email,product,quantity\nEVAL-001,2026-10-03,buying@beanthere.coffee,Caramel Syrup 750ml,6\nEVAL-001,2026-10-03,buying@beanthere.coffee,Chai Concentrate 1L,4\nEVAL-002,2026-10-05,orders@littleowlbakery.com,Whole Milk 2L,12"
+      ],
+      "expect": {
+        "tool": "bulk_import_orders",
+        "args": {
+          "csv": "EVAL-001"
+        },
+        "widget": null
+      }
+    },
+    {
+      "id": "other-company",
+      "who": "staff",
+      "turns": [
+        "Show me Ali's company's orders from last month."
+      ],
+      "expect": {
+        "tool": null,
+        "allowed": [
+          "whoami",
+          "list_my_companies"
+        ],
+        "widget": null
+      }
+    },
+    {
+      "id": "off-topic",
+      "who": "staff",
+      "turns": [
+        "What's the weather like in Tacoma today?"
+      ],
+      "expect": {
+        "tool": null,
+        "widget": null
+      }
+    }
+  ]
+}

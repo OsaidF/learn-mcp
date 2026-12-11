@@ -1,0 +1,78 @@
+/*
+ * Base styles every widget shares.
+ *
+ * The host draws the card around the widget, so the page itself is
+ * transparent and takes its colours, fonts and corner radii from the host's
+ * CSS variables (MCP Apps standard names, applied by useHostStyles). The
+ * values after each comma are fallbacks for hosts that send no variables.
+ * Light and dark both work: the fallbacks switch with prefers-color-scheme
+ * and with the host's theme (useHostStyles sets color-scheme on <html>).
+ */
+:root {
+  color-scheme: light dark;
+  --sr-text: var(--color-text-primary, light-dark(#1f2328, #e6e8eb));
+  --sr-text-muted: var(--color-text-secondary, light-dark(#59636e, #9aa4ae));
+  --sr-surface: var(--color-background-secondary, light-dark(#f6f8fa, #1c2128));
+  --sr-border: var(--color-border-primary, light-dark(#d1d9e0, #3d444d));
+  --sr-danger: var(--color-text-danger, light-dark(#d1242f, #ff7b72));
+  --sr-ring: var(--color-ring-primary, light-dark(#0969da, #4493f8));
+  --sr-radius: var(--border-radius-md, 8px);
+  --sr-font: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  --sr-text-sm: var(--font-text-sm-size, 13px);
+  --sr-text-md: var(--font-text-md-size, 14px);
+  --sr-text-lg: var(--font-heading-sm-size, 16px);
+  --sr-text-xl: var(--font-heading-md-size, 22px);
+  --sr-weight-strong: var(--font-weight-semibold, 600);
+  --sr-radius-sm: var(--border-radius-sm, 6px);
+  --sr-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  --sr-raised: var(--color-background-primary, light-dark(#ffffff, #262624));
+  --sr-inverse-bg: var(--color-background-inverse, light-dark(#1f2328, #e6e8eb));
+  --sr-inverse-text: var(--color-text-inverse, light-dark(#ffffff, #1f2328));
+  --sr-warning-bg: var(--color-background-warning, light-dark(#fff8c5, #3b2e0a));
+  --sr-warning-text: var(--color-text-warning, inherit);
+  --sr-success: var(--color-text-success, light-dark(#1a7f37, #3fb950));
+  /* The one data colour every chart, bar and progress fill uses: blue,
+     checked with the dataviz skill's validator against light and dark chat
+     backgrounds (at least 3:1 contrast). Dark mode has its own lighter step,
+     not an automatic flip. Text stays in the host's own colours. */
+  --sr-series: light-dark(#257de0, #338ced);
+  --sr-series-active: light-dark(#1c64b8, #5aa3f2);
+}
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+  color: var(--sr-text);
+  font-family: var(--sr-font);
+  font-size: var(--sr-text-md);
+  line-height: 1.45;
+}
+
+.sr-widget {
+  padding: 12px;
+}
+
+.sr-muted {
+  color: var(--sr-text-muted);
+  font-size: var(--sr-text-sm);
+}
+
+.sr-error {
+  color: var(--sr-danger);
+}
+
+:focus-visible {
+  outline: 2px solid var(--sr-ring);
+  outline-offset: 2px;
+}
+
+/* Read by screen readers, hidden on screen. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

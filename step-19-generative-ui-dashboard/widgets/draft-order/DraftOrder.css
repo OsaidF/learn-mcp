@@ -1,0 +1,6 @@
+/* The draft card's two buttons, side by side. Everything else comes from the
+   widget library (../shared/components/components.css). */
+.draft-actions {
+  display: inline-flex;
+  gap: 8px;
+}

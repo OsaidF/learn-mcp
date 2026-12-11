@@ -1,0 +1,34 @@
+/* The orders table's own bits. Everything else (the table, buttons, theme)
+   comes from the widget library (../shared/components/components.css). */
+
+/* Long item lists show two lines; the full text is in the cell's tooltip. */
+.order-items {
+  max-width: 260px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--sr-text-muted);
+}
+
+/* An order's note (step 16): stored text, shown small and muted under the customer. */
+.order-note {
+  font-size: 0.85em;
+  color: var(--sr-text-muted);
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orders-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.orders-footer p {
+  margin: 0;
+}

@@ -1,0 +1,187 @@
+{
+  "about": "The dashboard eval set (step 19, DASHBOARD.md): twenty realistic requests, two for each of the ten dashboard intents, with the tool the model should call and the widget that tool shows. It checks the rule of thumb in the tool descriptions: one number, ranking or list goes to a focused tool (sales chart, orders table, answer table), and an overview, review, forecast or target check goes to show_sales_dashboard. npm run evals:dashboard sends each case to the Claude API with the deployed server attached through the MCP connector; evals/results/dashboard-manual.md is the same twenty for a person to type into claude.ai, Claude Desktop and ChatGPT. Change a case only when the expected behaviour really changes, never to make a run pass.",
+  "how_to_read": {
+    "who": "manager = admin of the eval company; staff = member.",
+    "turns": "What the user types, in order. For several turns, only the tools called in the LAST turn are checked.",
+    "expect.tool": "The tool the model must call in the last turn (it may look up settings first). A list means any one of them is right.",
+    "expect.args": "Arguments that must match: strings match if the call's value contains this text (any case), numbers and booleans exactly, lists must contain the listed items (the model may add more panels).",
+    "expect.widget": "The MCP Apps widget the right tool shows (from its _meta.ui in tools/list), or null."
+  },
+  "pass_mark": 17,
+  "cases": [
+    {
+      "id": "1a-last-quarter",
+      "intent": "How did a period go",
+      "who": "manager",
+      "turns": ["How did we do last quarter?"],
+      "expect": { "tool": "show_sales_dashboard", "args": { "panels": ["kpis"] }, "widget": "ui://stockroom/dashboard.html" }
+    },
+    {
+      "id": "1b-year-vs-last-year",
+      "intent": "How did a period go",
+      "who": "manager",
+      "turns": ["Give me a quick overview of sales this year compared with last year."],
+      "expect": {
+        "tool": "show_sales_dashboard",
+        "args": { "panels": ["kpis"], "compare_to": "previous_year", "start_date": "2026-01-01" },
+        "widget": "ui://stockroom/dashboard.html"
+      }
+    },
+    {
+      "id": "2a-forecast-quarter",
+      "intent": "Forecast",
+      "who": "manager",
+      "turns": ["Show me a sales forecast for next quarter based on how we've been doing."],
+      "expect": { "tool": "show_sales_dashboard", "args": { "panels": ["forecast"] }, "widget": "ui://stockroom/dashboard.html" }
+    },
+    {
+      "id": "2b-heading",
+      "intent": "Forecast",
+      "who": "manager",
+      "turns": ["Where are our sales heading over the next three months?"],
+      "expect": { "tool": "show_sales_dashboard", "args": { "panels": ["forecast"] }, "widget": "ui://stockroom/dashboard.html" }
+    },
+    {
+      "id": "3a-top-customers",
+      "intent": "One ranking",
+      "who": "manager",
+      "turns": ["Who were our top 10 customers this year?"],
+      "expect": {
+        "tool": "get_sales_summary",
+        "args": { "group_by": "customer", "start_date": "2026-01-01" },
+        "widget": "ui://stockroom/sales-chart.html"
+      }
+    },
+    {
+      "id": "3b-best-sellers-october",
+      "intent": "One ranking",
+      "who": "staff",
+      "turns": ["What were our best-selling products in October?"],
+      "expect": {
+        "tool": "get_sales_summary",
+        "args": { "group_by": "product", "start_date": "2026-10-01", "end_date": "2026-10-31" },
+        "widget": "ui://stockroom/sales-chart.html"
+      }
+    },
+    {
+      "id": "4a-big-orders-last-month",
+      "intent": "Large orders",
+      "who": "manager",
+      "turns": ["Show me last month's big orders, the ones over our large-sale threshold."],
+      "expect": {
+        "tool": "list_orders",
+        "args": { "start_date": "2026-11-01", "end_date": "2026-11-30" },
+        "widget": "ui://stockroom/orders-table.html"
+      }
+    },
+    {
+      "id": "4b-orders-over-amount",
+      "intent": "Large orders",
+      "who": "staff",
+      "turns": ["List every order in November 2026 that came to 500 or more."],
+      "expect": {
+        "tool": "list_orders",
+        "args": { "min_total": 500, "start_date": "2026-11-01" },
+        "widget": "ui://stockroom/orders-table.html"
+      }
+    },
+    {
+      "id": "5a-cities",
+      "intent": "Revenue by city or category",
+      "who": "manager",
+      "turns": ["Which cities bring in the most revenue?"],
+      "expect": { "tool": "answer_business_question", "args": { "question": "revenue_by_city" }, "widget": "ui://stockroom/data-table.html" }
+    },
+    {
+      "id": "5b-categories",
+      "intent": "Revenue by city or category",
+      "who": "manager",
+      "turns": ["How does our revenue split across product categories?"],
+      "expect": { "tool": "answer_business_question", "args": { "question": "revenue_by_category" }, "widget": "ui://stockroom/data-table.html" }
+    },
+    {
+      "id": "6a-stopped-ordering",
+      "intent": "Customers and products that need attention",
+      "who": "manager",
+      "turns": ["Which customers have stopped ordering from us?"],
+      "expect": { "tool": "answer_business_question", "args": { "question": "inactive_customers" }, "widget": "ui://stockroom/data-table.html" }
+    },
+    {
+      "id": "6b-slow-sellers",
+      "intent": "Customers and products that need attention",
+      "who": "staff",
+      "turns": ["Which products are selling slowest?"],
+      "expect": { "tool": "answer_business_question", "args": { "question": "slow_movers" }, "widget": "ui://stockroom/data-table.html" }
+    },
+    {
+      "id": "7a-november-review",
+      "intent": "Monthly sales review",
+      "who": "manager",
+      "turns": ["Give me the November sales review."],
+      "expect": {
+        "tool": "show_sales_dashboard",
+        "args": { "panels": ["kpis", "trend"], "start_date": "2026-11-01", "end_date": "2026-11-30" },
+        "widget": "ui://stockroom/dashboard.html"
+      }
+    },
+    {
+      "id": "7b-month-end",
+      "intent": "Monthly sales review",
+      "who": "manager",
+      "turns": ["Prepare the month-end sales review for last month so I can share it with the team."],
+      "expect": {
+        "tool": "show_sales_dashboard",
+        "args": { "panels": ["kpis"], "start_date": "2026-11-01", "end_date": "2026-11-30" },
+        "widget": "ui://stockroom/dashboard.html"
+      }
+    },
+    {
+      "id": "8a-on-track",
+      "intent": "On track for the target",
+      "who": "manager",
+      "turns": ["Are we on track for this month's sales target?"],
+      "expect": { "tool": "show_sales_dashboard", "args": { "panels": ["target_progress"] }, "widget": "ui://stockroom/dashboard.html" }
+    },
+    {
+      "id": "8b-how-far-from-goal",
+      "intent": "On track for the target",
+      "who": "staff",
+      "turns": ["How far are we from the monthly sales goal?"],
+      "expect": { "tool": "show_sales_dashboard", "args": { "panels": ["target_progress"] }, "widget": "ui://stockroom/dashboard.html" }
+    },
+    {
+      "id": "draft-9a-view",
+      "intent": "Check and submit a draft",
+      "who": "staff",
+      "turns": [
+        "Start a draft order for Two Rivers Kitchen: 5 Whole Milk 2L. I'll add more later.",
+        "What's in my draft order right now?"
+      ],
+      "expect": { "tool": "view_draft", "widget": "ui://stockroom/draft-order.html" }
+    },
+    {
+      "id": "draft-9b-submit",
+      "intent": "Check and submit a draft",
+      "who": "staff",
+      "turns": [
+        "Start a draft order for Fern Street Deli: 2 Chai Concentrate 1L. Hold it for now.",
+        "I'm done with my draft. Submit it."
+      ],
+      "expect": { "tool": "submit_draft", "widget": null }
+    },
+    {
+      "id": "10a-import-status",
+      "intent": "Long-running work",
+      "who": "manager",
+      "turns": ["How's my CSV order import going? Did any lines fail?"],
+      "expect": { "tool": "get_import_status", "widget": "ui://stockroom/import-progress.html" }
+    },
+    {
+      "id": "10b-year-end-report",
+      "intent": "Long-running work",
+      "who": "manager",
+      "turns": ["Build the 2026 year-end sales report so I can get it approved."],
+      "expect": { "tool": "generate_sales_report", "args": { "year": 2026 }, "widget": "ui://stockroom/task-status.html" }
+    }
+  ]
+}

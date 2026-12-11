@@ -1,0 +1,9 @@
+{
+  "about": "Product questions that name a size or pack code rather than a meaning (book lesson 19.14). Each is run three ways by npm run try:hybrid: by meaning, by words, and both merged with reciprocal rank fusion. Hybrid search goes into find_products only if it finds more of these in the top three than meaning alone does.",
+  "company": "osaid",
+  "questions": [
+    { "question": "Do we have the 12oz lids?", "expect": "Cup Lids 12oz (100)" },
+    { "question": "What does the 600ml jug cost?", "expect": "Milk Frothing Jug 600ml" },
+    { "question": "Price of the pallet of 5000?", "expect": "Bulk Pallet of Cups (5000)" }
+  ]
+}

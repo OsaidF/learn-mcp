@@ -1,0 +1,21 @@
+/* The dashboard's layout only: panels flow in the order the model chose,
+   two to a row when the host is wide enough. KPI cards, charts and tables
+   come from the widget library (../shared/components/components.css). */
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px 20px;
+}
+
+/* Headline numbers and anything over time read best across the full width. */
+.dash-kpis,
+.dash-trend,
+.dash-forecast,
+.dash-target_progress {
+  grid-column: 1 / -1;
+}
+
+.dash-section > .sr-subtitle {
+  margin-bottom: 8px;
+}
