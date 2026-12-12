@@ -1,0 +1,354 @@
+# Step 21: test, stage and release Stockroom Inventory (the capstone).
+#
+#   every push and pull request   -> tests (type-check, unit, widgets, integration
+#                                    with the cross-tenant suite, on a throwaway
+#                                    Postgres: no secrets, no Neon, no Cloudflare)
+#   push to main, tests green     -> deploy-staging (migrate staging, deploy it, smoke check)
+#   staging deployed              -> release-gate (cross-tenant suite against the
+#                                    STAGING databases, then the 25-case tool-choice
+#                                    evals against the deployed staging server; fails
+#                                    if the pass rate drops below evals/baseline.json.
+#                                    If the Claude API is out of credits, the evals
+#                                    are SKIPPED with a warning instead, unless the
+#                                    repository variable EVALS_SKIP_WHEN_NO_CREDITS
+#                                    is "false". The cross-tenant suite never skips.)
+#   gate green + YOUR approval    -> deploy-production (migrate production, upload v<version>,
+#                                    send it 10% of requests: a canary; smoke check)
+#   watch it, then YOUR approval  -> promote-production (100% to the new version; smoke check)
+#
+# The approvals are a GitHub environment rule: Settings > Environments >
+# step-21-production > Required reviewers (you). GitHub pauses each production job
+# until a reviewer approves it. Nothing here can deploy production without that.
+# Rollback is by hand, one command: npm run release -- production rollback (RELEASE.md).
+#
+# Secrets and variables (set them in your fork, never in this file; see
+# step-21-capstone-mcp-app/CI-CD.md for how to get each one):
+#   Repository secrets:   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, ANTHROPIC_API_KEY
+#   Environment "step-21-staging" (its own, so step 18's "staging" secrets never mix in):
+#     secrets   NEON_OWNER_URL, NEON_CONNECTOR_URL, HARBOR_OWNER_URL, HARBOR_CONNECTOR_URL,
+#               EVAL_ORG_ID, EVAL_MANAGER_EMAIL, EVAL_MANAGER_PASSWORD, EVAL_STAFF_EMAIL, EVAL_STAFF_PASSWORD
+#     variable  SERVER_URL   (https://learn-mcp-step-21-staging.<subdomain>.workers.dev)
+#   Environment "step-21-production" (with Required reviewers):
+#     secrets   NEON_OWNER_URL, HARBOR_OWNER_URL
+#     variable  SERVER_URL   (https://learn-mcp-step-21.<subdomain>.workers.dev)
+name: "Step 21: test, stage, release"
+
+on:
+  push:
+    paths:
+      - "step-21-capstone-mcp-app/**"
+      - ".github/workflows/step-21-ci-cd.yml"
+  pull_request:
+    paths:
+      - "step-21-capstone-mcp-app/**"
+      - ".github/workflows/step-21-ci-cd.yml"
+
+permissions:
+  contents: read
+
+# A newer push cancels an older run on a feature branch, but never on main:
+# cancelling a release halfway (migrated, not deployed) is worse than waiting.
+concurrency:
+  group: step-21-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    working-directory: step-21-capstone-mcp-app
+
+jobs:
+  # ---------------------------------------------------------------- 1. tests
+  # Everything runs locally in the runner, against a throwaway Postgres with
+  # the same roles and migrations as Neon (scripts/ci-databases.ts).
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-superuser-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Only for scripts/ci-databases.ts, which makes the roles and databases below.
+      CI_SUPERUSER_URL: postgres://postgres:ci-superuser-only@localhost:5432/postgres
+      # What the tests read (vitest.config.ts), in place of .env.
+      MIGRATION_DATABASE_URL: postgres://stockroom_owner:ci-owner-only@localhost:5432/stockroom
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgres://stockroom_app:ci-connector-only@localhost:5432/stockroom
+      TENANT_DB_HARBOR_MIGRATION_URL: postgres://stockroom_owner:ci-owner-only@localhost:5432/harbor
+      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_TENANT_DB_HARBOR: postgres://stockroom_app:ci-connector-only@localhost:5432/harbor
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-21-capstone-mcp-app/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Unit and widget tests
+        run: npm run build:widgets && npx vitest run --project unit --project widgets
+
+      - name: Set up the throwaway databases (shared and Harbor's dedicated one)
+        run: node scripts/ci-databases.ts
+
+      - name: Integration tests (MCP, isolation, enterprise tier, imports, events, billing)
+        id: integration
+        run: npm run build:widgets && npx vitest run --project integration --reporter=default --reporter=json --outputFile.json=integration.json
+
+      - name: Cross-tenant suite ran and passed (not skipped)
+        if: ${{ !cancelled() && (steps.integration.outcome == 'success' || steps.integration.outcome == 'failure') }}
+        run: node scripts/ci-check-isolation.ts integration.json
+
+  # ------------------------------------------------------- 2. deploy staging
+  deploy-staging:
+    needs: tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: step-21-staging
+      url: ${{ vars.SERVER_URL }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-21-capstone-mcp-app/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      # Migrations first, deploy second: every migration is additive, so the
+      # code still running keeps working until the new version replaces it.
+      - name: Migrate the staging Neon databases (shared and every dedicated one)
+        run: node scripts/migrate-all.ts
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.NEON_OWNER_URL }}
+          TENANT_DB_HARBOR_MIGRATION_URL: ${{ secrets.HARBOR_OWNER_URL }}
+
+      - name: Migrate the staging auth D1
+        run: npx wrangler d1 migrations apply learn-mcp-step-21-staging-auth --remote --env staging
+
+      - name: Deploy staging
+        run: npm run deploy:staging -- --message "CI ${{ github.sha }}"
+
+      - name: Smoke check
+        run: node scripts/smoke-check.ts "${{ vars.SERVER_URL }}"
+
+  # ---------------------------------------------- 3. release gate (staging)
+  # Everything production must pass, checked against staging, before anyone
+  # is asked to approve the release.
+  release-gate:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      # "passed" or "skipped-no-credits": shown again before the production approval.
+      evals: ${{ steps.evals.outputs.result }}
+    environment:
+      name: step-21-staging
+      url: ${{ vars.SERVER_URL }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-21-capstone-mcp-app/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      # The cross-tenant suite on the STAGING databases (the same migrated
+      # schema, row-level security and connector role production runs on).
+      # Its test companies are throwaway, and staging holds no real company.
+      - name: Cross-tenant suite against the staging databases
+        id: isolation
+        run: npm run build:widgets && npx vitest run --project integration tests/tenancy tests/enterprise.test.ts --reporter=default --reporter=json --outputFile.json=tenancy.json
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.NEON_OWNER_URL }}
+          CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: ${{ secrets.NEON_CONNECTOR_URL }}
+          TENANT_DB_HARBOR_MIGRATION_URL: ${{ secrets.HARBOR_OWNER_URL }}
+          CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_TENANT_DB_HARBOR: ${{ secrets.HARBOR_CONNECTOR_URL }}
+
+      - name: Cross-tenant suite ran and passed (not skipped)
+        if: ${{ !cancelled() && (steps.isolation.outcome == 'success' || steps.isolation.outcome == 'failure') }}
+        run: node scripts/ci-check-isolation.ts tenancy.json
+
+      # The 25-case tool-choice evals against the DEPLOYED staging server,
+      # through the Claude API's MCP connector, as the staging eval accounts.
+      # Exits 1 when fewer cases pass than evals/baseline.json (or the pass
+      # mark): the release stops here. Costs a little per run (printed at the end).
+      # Exit 3 means the Claude API had no credits, so nothing was scored. That
+      # is skipped (a warning on the run, and a note before the production
+      # approval) unless EVALS_SKIP_WHEN_NO_CREDITS is "false". Any other failure,
+      # including a pass-rate drop or a rejected key, still blocks the release.
+      - name: Reset the eval company to the sample
+        run: node scripts/eval-reset.ts
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.NEON_OWNER_URL }}
+          WRANGLER_ENV: staging
+          AUTH_DB_NAME: learn-mcp-step-21-staging-auth
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          EVAL_SERVER_URL: ${{ vars.SERVER_URL }}
+          EVAL_ORG_ID: ${{ secrets.EVAL_ORG_ID }}
+          EVAL_MANAGER_EMAIL: ${{ secrets.EVAL_MANAGER_EMAIL }}
+          EVAL_MANAGER_PASSWORD: ${{ secrets.EVAL_MANAGER_PASSWORD }}
+          EVAL_STAFF_EMAIL: ${{ secrets.EVAL_STAFF_EMAIL }}
+          EVAL_STAFF_PASSWORD: ${{ secrets.EVAL_STAFF_PASSWORD }}
+
+      - name: Tool-choice evals against staging (release gate)
+        id: evals
+        shell: bash
+        run: |
+          set +e
+          npm run evals
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            echo "result=passed" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$code" -eq 3 ] && [ "${{ vars.EVALS_SKIP_WHEN_NO_CREDITS }}" != "false" ]; then
+            echo "result=skipped-no-credits" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Evals skipped: no Claude credits::The tool-choice evals did not run, so this release has NOT been checked for tool-choice regressions. Add credits, then run npm run evals against staging."
+            {
+              echo "### ⚠️ Evals skipped: the Claude API is out of credits"
+              echo "No eval case was scored, so this release has **not** been checked for tool-choice regressions."
+              echo "Add credits, then run \`npm run evals\` against staging (or re-run this job) before or soon after approving production."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          exit "$code"
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          EVAL_SERVER_URL: ${{ vars.SERVER_URL }}
+          EVAL_ORG_ID: ${{ secrets.EVAL_ORG_ID }}
+          EVAL_MANAGER_EMAIL: ${{ secrets.EVAL_MANAGER_EMAIL }}
+          EVAL_MANAGER_PASSWORD: ${{ secrets.EVAL_MANAGER_PASSWORD }}
+          EVAL_STAFF_EMAIL: ${{ secrets.EVAL_STAFF_EMAIL }}
+          EVAL_STAFF_PASSWORD: ${{ secrets.EVAL_STAFF_PASSWORD }}
+
+      - name: Keep the eval results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results-${{ github.sha }}
+          path: step-21-capstone-mcp-app/evals/results/
+          if-no-files-found: ignore
+
+  # ------------------------------------- 4. production canary (approved)
+  deploy-production:
+    needs: release-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Required reviewers on this environment make GitHub wait for your approval here.
+    environment:
+      name: step-21-production
+      url: ${{ vars.SERVER_URL }}
+    # One production release at a time, never cancelled halfway.
+    concurrency:
+      group: step-21-production
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # After checkout: every run step starts in step-21-capstone-mcp-app, which checkout creates.
+      - name: Evals were skipped for this release
+        if: needs.release-gate.outputs.evals == 'skipped-no-credits'
+        run: |
+          echo "::warning title=Released without evals::The release gate skipped the tool-choice evals (no Claude credits). Watch tool choice closely during the canary and run npm run evals once credits are back."
+          echo "### ⚠️ This release was approved without the tool-choice evals (no Claude credits)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-21-capstone-mcp-app/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Migrate the production Neon databases (shared and every dedicated one)
+        run: node scripts/migrate-all.ts
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.NEON_OWNER_URL }}
+          TENANT_DB_HARBOR_MIGRATION_URL: ${{ secrets.HARBOR_OWNER_URL }}
+
+      - name: Migrate the production auth D1
+        run: npx wrangler d1 migrations apply learn-mcp-step-21-auth --remote --env production
+
+      # A Worker version tagged v<package.json version>. Fails if that tag
+      # already exists: every release bumps the version (RELEASE.md).
+      - name: Upload the new version (serves no traffic yet)
+        run: npm run release -- production upload
+
+      - name: Canary - 10% of requests to the new version
+        run: npm run release -- production canary 10
+
+      - name: Smoke check
+        run: node scripts/smoke-check.ts "${{ vars.SERVER_URL }}"
+
+  # ------------------------------------- 5. promote to 100% (approved again)
+  # Approve this only after watching the canary (RELEASE.md, "What to watch").
+  # If it looks wrong, don't approve: run npm run release -- production rollback.
+  promote-production:
+    needs: deploy-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: step-21-production
+      url: ${{ vars.SERVER_URL }}
+    concurrency:
+      group: step-21-production
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: step-21-capstone-mcp-app/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Promote - 100% to the new version
+        run: npm run release -- production promote
+
+      - name: Smoke check
+        run: node scripts/smoke-check.ts "${{ vars.SERVER_URL }}"

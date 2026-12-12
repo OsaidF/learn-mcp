@@ -1,0 +1,272 @@
+{
+  "pass_mark": 18,
+  "cases": [
+    {
+      "id": "low-1",
+      "intent": "see-stock",
+      "who": "staff",
+      "turns": [
+        "What is running low?"
+      ],
+      "expect": {
+        "tool": "list_stock",
+        "args": {
+          "low_only": true
+        },
+        "widget": "ui://stockroom/stock-table.html"
+      }
+    },
+    {
+      "id": "low-2",
+      "intent": "see-stock",
+      "who": "staff",
+      "turns": [
+        "Are we short on anything right now?"
+      ],
+      "expect": {
+        "tool": "list_stock",
+        "args": {
+          "low_only": true
+        },
+        "widget": "ui://stockroom/stock-table.html"
+      }
+    },
+    {
+      "id": "count-1",
+      "intent": "see-stock",
+      "who": "staff",
+      "turns": [
+        "How many claw hammers do we have in stock?"
+      ],
+      "expect": {
+        "tool": "list_stock",
+        "widget": "ui://stockroom/stock-table.html"
+      }
+    },
+    {
+      "id": "browse-1",
+      "intent": "see-stock",
+      "who": "staff",
+      "turns": [
+        "Show me all our electrical products."
+      ],
+      "expect": {
+        "tool": "list_stock",
+        "widget": "ui://stockroom/stock-table.html"
+      }
+    },
+    {
+      "id": "orders-1",
+      "intent": "see-orders",
+      "who": "manager",
+      "turns": [
+        "Which purchase orders are waiting for my approval?"
+      ],
+      "expect": {
+        "tool": "list_purchase_orders",
+        "args": {
+          "status": "submitted"
+        },
+        "widget": "ui://stockroom/stock-table.html"
+      }
+    },
+    {
+      "id": "orders-2",
+      "intent": "see-orders",
+      "who": "staff",
+      "turns": [
+        "What deliveries are we still waiting for?"
+      ],
+      "expect": {
+        "tool": "list_purchase_orders",
+        "args": {
+          "status": "approved"
+        },
+        "widget": "ui://stockroom/stock-table.html"
+      }
+    },
+    {
+      "id": "reorder-1",
+      "intent": "decide-buying",
+      "who": "staff",
+      "turns": [
+        "What should we reorder this week?"
+      ],
+      "expect": {
+        "tool": "suggest_reorders",
+        "widget": "ui://stockroom/reorder-form.html"
+      }
+    },
+    {
+      "id": "reorder-2",
+      "intent": "decide-buying",
+      "who": "manager",
+      "turns": [
+        "Top up everything that is low."
+      ],
+      "expect": {
+        "tool": "suggest_reorders",
+        "widget": "ui://stockroom/reorder-form.html"
+      }
+    },
+    {
+      "id": "reorder-3",
+      "intent": "decide-buying",
+      "who": "staff",
+      "turns": [
+        "Prepare the orders we need from our suppliers."
+      ],
+      "expect": {
+        "tool": "suggest_reorders",
+        "widget": "ui://stockroom/reorder-form.html"
+      }
+    },
+    {
+      "id": "po-1",
+      "intent": "one-order",
+      "who": "staff",
+      "turns": [
+        "Show me PO-1001."
+      ],
+      "expect": {
+        "tool": "get_purchase_order",
+        "args": {
+          "po_number": "PO-1001"
+        },
+        "widget": "ui://stockroom/po-card.html"
+      }
+    },
+    {
+      "id": "po-2",
+      "intent": "one-order",
+      "who": "staff",
+      "turns": [
+        "Where are we with purchase order PO-1002?"
+      ],
+      "expect": {
+        "tool": "get_purchase_order",
+        "args": {
+          "po_number": "PO-1002"
+        },
+        "widget": "ui://stockroom/po-card.html"
+      }
+    },
+    {
+      "id": "po-3",
+      "intent": "one-order",
+      "who": "staff",
+      "turns": [
+        "Order 10 hammers from Summit Tools."
+      ],
+      "expect": {
+        "tool": "create_purchase_order",
+        "widget": "ui://stockroom/po-card.html"
+      }
+    },
+    {
+      "id": "po-4",
+      "intent": "one-order",
+      "who": "staff",
+      "turns": [
+        "Send PO-1003 for approval."
+      ],
+      "expect": {
+        "tool": "submit_purchase_order",
+        "args": {
+          "po_number": "PO-1003"
+        },
+        "widget": "ui://stockroom/po-card.html"
+      }
+    },
+    {
+      "id": "po-5",
+      "intent": "one-order",
+      "who": "manager",
+      "turns": [
+        "Approve PO-1002."
+      ],
+      "expect": {
+        "tool": "approve_purchase_order",
+        "args": {
+          "po_number": "PO-1002"
+        },
+        "widget": "ui://stockroom/po-card.html"
+      }
+    },
+    {
+      "id": "po-6",
+      "intent": "one-order",
+      "who": "staff",
+      "turns": [
+        "The Brightline delivery for PO-1001 just arrived, delivery note DN-77, all 48 bulbs."
+      ],
+      "expect": {
+        "tool": "receive_purchase_order",
+        "widget": "ui://stockroom/po-card.html"
+      }
+    },
+    {
+      "id": "dash-1",
+      "intent": "overview",
+      "who": "manager",
+      "turns": [
+        "How are we doing?"
+      ],
+      "expect": {
+        "tool": "get_inventory_dashboard",
+        "widget": "ui://stockroom/inventory-dashboard.html"
+      }
+    },
+    {
+      "id": "dash-2",
+      "intent": "overview",
+      "who": "manager",
+      "turns": [
+        "What needs my attention this week?"
+      ],
+      "expect": {
+        "tool": "get_inventory_dashboard",
+        "widget": "ui://stockroom/inventory-dashboard.html"
+      }
+    },
+    {
+      "id": "dash-3",
+      "intent": "overview",
+      "who": "manager",
+      "turns": [
+        "How much money is tied up in stock?"
+      ],
+      "expect": {
+        "tool": "get_inventory_dashboard",
+        "widget": "ui://stockroom/inventory-dashboard.html"
+      }
+    },
+    {
+      "id": "product-1",
+      "intent": "one-product",
+      "who": "staff",
+      "turns": [
+        "Who sells the LED bulbs and at what price?"
+      ],
+      "expect": {
+        "tool": "get_product",
+        "args": {
+          "sku": "LED-A19-9W"
+        },
+        "widget": null
+      }
+    },
+    {
+      "id": "supplier-1",
+      "intent": "supplier-terms",
+      "who": "staff",
+      "turns": [
+        "What are Atlas Fasteners' return terms?"
+      ],
+      "expect": {
+        "tool": "get_supplier",
+        "widget": null
+      }
+    }
+  ]
+}

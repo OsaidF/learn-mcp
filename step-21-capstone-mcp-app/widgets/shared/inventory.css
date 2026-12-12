@@ -1,0 +1,68 @@
+/* Layout shared by the four inventory widgets. Parts, colours and fonts come
+   from the widget library (components/components.css) and the --sr-*
+   variables (styles.css), which follow the host's theme. */
+
+.inv-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+}
+
+.inv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.inv-name-sub {
+  color: var(--sr-text-muted);
+  font-size: var(--sr-text-sm);
+}
+
+.inv-qty {
+  width: 84px;
+  margin: 0;
+}
+
+.inv-section {
+  margin-top: 14px;
+}
+
+.inv-timeline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.inv-timeline li {
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--sr-border);
+  color: var(--sr-text-muted);
+  font-size: var(--sr-text-sm);
+}
+
+.inv-timeline li.done {
+  color: var(--sr-text);
+}
+
+.inv-timeline li[aria-current="step"] {
+  border-color: var(--sr-series);
+  color: var(--sr-text);
+  font-weight: var(--sr-weight-strong);
+}
+
+.inv-alerts {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.inv-alerts li {
+  margin: 2px 0;
+}

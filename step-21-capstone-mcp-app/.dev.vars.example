@@ -1,0 +1,35 @@
+# Local secrets for the Worker under `wrangler dev`. Copy this file to .dev.vars
+# (never commit .dev.vars). The Worker sees every value here as a binding, so
+# database connection strings do NOT go here: they go in .env (see .env.example).
+# Deployed environments have their OWN values, never these: set each one with
+#   npx wrangler secret put <NAME> --env staging   (then --env production)
+# and check with npm run secrets:check:staging (or :production).
+
+# Signs Better Auth's cookies and the signed authorization request between the
+# sign-in pages. Use a long random value, different in every environment:
+#   node -e "console.log(crypto.randomBytes(32).toString('base64url'))"
+BETTER_AUTH_SECRET=replace-with-a-long-random-value
+
+# The deployed URL lives in wrangler.jsonc; locally, sign-in must point at wrangler dev.
+BETTER_AUTH_URL=http://localhost:8787
+
+# Seals the confirmation asked before a destructive tool runs (step 16,
+# src/confirm/confirmation.ts): an HMAC key, at least 32 characters, and a
+# different value from BETTER_AUTH_SECRET, and different in every environment:
+#   npx wrangler secret put CONFIRMATION_KEY --env <staging|production>
+CONFIRMATION_KEY=replace-with-another-long-random-value
+
+# Step 20: Stripe, TEST MODE ONLY (the Worker refuses any key that isn't
+# sk_test_ or rk_test_). From the Stripe Dashboard in test mode, Developers >
+# API keys. Locally, STRIPE_WEBHOOK_SECRET is the whsec_ value that
+# `stripe listen --forward-to localhost:8787/stripe/webhook` prints; deployed,
+# it is the signing secret of the endpoint you add in the Dashboard.
+#   npx wrangler secret put STRIPE_SECRET_KEY --env <staging|production>
+#   npx wrangler secret put STRIPE_WEBHOOK_SECRET --env <staging|production>
+STRIPE_SECRET_KEY=sk_test_replace-me
+STRIPE_WEBHOOK_SECRET=whsec_replace-me
+
+# Optional, for npm run evals only (step 17): your Anthropic API key, read by
+# scripts/run-evals.ts and never used by the Worker. Leave it out if you signed
+# in with `ant auth login` instead. Each eval run costs a little.
+# ANTHROPIC_API_KEY=sk-ant-...

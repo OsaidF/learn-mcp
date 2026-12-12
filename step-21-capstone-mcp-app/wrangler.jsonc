@@ -1,0 +1,378 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Stockroom Inventory (step 21 capstone). THREE ENVIRONMENTS, as in step 18
+	// (ENVIRONMENTS.md). Each has its own Worker, secrets, auth D1, Neon branch,
+	// Hyperdrive, KV, queues and Durable Object namespace, so nothing (no tenant
+	// data, no settings, no signing keys) is shared between them:
+	//   dev         this top level. wrangler dev and npm test, on your machine.
+	//               Never deployed. Its remote IDs are STAGING's, never
+	//               production's, so a stray --remote command can't touch real data.
+	//   staging     env.staging below: learn-mcp-step-21-staging, demo and eval companies only.
+	//   production  env.production below: learn-mcp-step-21, your real companies.
+	// Deploy with npm run deploy:staging or npm run deploy:production (there is
+	// no bare "deploy" script, so production is never hit by accident).
+	// Wrangler does NOT inherit bindings, vars, triggers or secrets into an
+	// environment, so each env block repeats all of them on purpose. Everything
+	// else (main, compatibility_date, rules, alias, observability, account_id) is inherited.
+	//
+	// Before the FIRST deploy of an environment, create its queues (they don't
+	// exist yet; wrangler dev and the tests simulate them locally):
+	//   npx wrangler queues create learn-mcp-step-21[-staging]-imports       (and -imports-dlq)
+	//   npx wrangler queues create learn-mcp-step-21[-staging]-events        (and -events-dlq)
+	"name": "learn-mcp-step-21-dev",
+	// The bootcamp's third Cloudflare account (steps 19 on). Pinning the ID means
+	// every wrangler command here targets this account, whichever account you're
+	// signed in to.
+	"account_id": "fd149a21abc2eb4cc1dc5cb0dfc959b8",
+	"main": "src/index.ts",
+	// No nodejs_compat flag: Node.js compatibility is on by default for dates from 2026-08-04.
+	// The newest date the installed runtime (workerd 1.20261201) supports; a date
+	// ahead of the runtime, or of today in UTC, is rejected as "in the future".
+	"compatibility_date": "2026-12-10",
+	// The built widgets (widgets/dist/*.html, from npm run build:widgets) are
+	// imported by src/widgets/resources.ts as plain strings, which the server
+	// returns as the text of each ui:// resource. Skill files (skills/**/*.md)
+	// are imported the same way by src/skills/source.ts.
+	"rules": [
+		{
+			"type": "Text",
+			"globs": ["**/*.html", "**/*.md"],
+			"fallthrough": false
+		}
+	],
+	// Bundling workaround. Better Auth loads some modules with import(), which
+	// makes esbuild wrap zod in a lazy initializer. The MCP SDK imports zod as
+	// "zod/v4" and esbuild forgets to run that initializer first, so the Worker
+	// crashes at startup ("ZodLazy is not a constructor"). In zod 4, "zod/v4" and
+	// "zod" are the same API, so point "zod/v4" at zod's own ES module entry
+	// (not the bare name "zod", which resolves to a second, CommonJS copy).
+	// Remove this once `wrangler dev` without it starts cleanly.
+	"alias": {
+		"zod/v4": "./node_modules/zod/index.js"
+	},
+	// Serve on <name>.<subdomain>.workers.dev only. Preview URLs would serve the
+	// same Worker on other hostnames, where sign-in can't work: tokens are
+	// issued for the single URL in BETTER_AUTH_URL.
+	"workers_dev": true,
+	"preview_urls": false,
+	// Observability (OBSERVABILITY.md). Workers Logs keeps every console line
+	// (each one JSON, from src/observability/log.ts) plus one invocation log per
+	// request. Traces record each request's timeline: Cloudflare's own spans and
+	// ours (src/observability/spans.ts). Sampling is 1 (everything) while traffic
+	// is small; lower it before real traffic.
+	"observability": {
+		"enabled": true,
+		"logs": {
+			"enabled": true,
+			"invocation_logs": true,
+			"head_sampling_rate": 1
+		},
+		"traces": {
+			"enabled": true,
+			"head_sampling_rate": 1
+		}
+	},
+	// The secrets the Worker needs (values set with `wrangler secret put`, and
+	// locally in .dev.vars). Listing them here makes `wrangler types` type them
+	// from this list instead of guessing from .dev.vars, which CI doesn't have,
+	// and makes `wrangler dev` warn when one is missing.
+	"secrets": {
+		"required": ["BETTER_AUTH_SECRET", "CONFIRMATION_KEY", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]
+	},
+	// Plain settings (not secrets). BETTER_AUTH_URL is this Worker's public URL,
+	// with no trailing slash: tokens are issued by <url>/api/auth for <url>/mcp.
+	// Here (dev) it is the local URL; each env block sets its deployed URL.
+	// The tests set it in vitest.config.ts.
+	"vars": {
+		"BETTER_AUTH_URL": "http://localhost:8787"
+	},
+	//
+	// The business data lives in Neon Postgres (project stockroom-inventory),
+	// reached through Hyperdrive: a pool of warm connections next to the
+	// database, so each request skips the slow TCP + TLS + login handshake.
+	// Each environment has its own config, pointing at its own branch (dev and
+	// staging: learn-mcp-step-21-staging -> branch staging; production:
+	// learn-mcp-step-21 -> branch main), at the branch's DIRECT endpoint
+	// (Hyperdrive is the pool), as the connector role stockroom_app, with query
+	// caching OFF. Created with:
+	//   npx wrangler hyperdrive create learn-mcp-step-21[-staging] --caching-disabled \
+	//     --connection-string="<CONNECTOR_DIRECT_URL from npm run db:connector-login>"
+	// Caching is off because a cached answer is keyed by the SQL text and its
+	// parameters, not by the app.tenant_id setting: a query that relied on
+	// row-level security alone would look the same for every company, and the
+	// cache could hand one company another's rows (book lesson 19.9).
+	// Locally, wrangler dev and the tests skip Hyperdrive and connect straight
+	// to the dev branch, from CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE in .env.
+	//
+	// HYPERDRIVE is the SHARED tier. An enterprise company that needs its own
+	// database gets a TENANT_DB_<NAME> binding to its own Neon project (same
+	// migrations, same connector role, caching off), chosen by the tenant router
+	// (src/tenant/router.ts) from the tenants catalog in D1. A new one must be
+	// added here AND to DEDICATED_DATABASES in the router, and migrated with
+	// npm run db:migrate:all.
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			"id": "85efb2249dcc4b4bb9840e54add79d75"
+		},
+		{
+			// The enterprise tier: Harbor Foods' own Neon project
+			// (stockroom-inventory-harbor, ancient-grass-51334733), required by its
+			// contract. Dev and the tests use its dev branch (from
+			// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_TENANT_DB_HARBOR in .env);
+			// staging its staging branch; production its main branch (env.production).
+			// stockroom_app has its own password on each. Made with:
+			//   MIGRATION_DATABASE_URL=<its owner URL> npm run db:migrate
+			//   MIGRATION_DATABASE_URL=<its owner URL> npm run db:connector-login -- --out .env.connector-harbor
+			//   npx wrangler hyperdrive create learn-mcp-step-21[-staging]-tenant-harbor --caching-disabled \
+			//     --connection-string="<CONNECTOR_DIRECT_URL for that branch>"
+			"binding": "TENANT_DB_HARBOR",
+			"id": "920148e1097046728922b23b24160113"
+		}
+	],
+	//
+	// Workers KV: a cache of small, read-mostly per-company data (settings, the
+	// playbook); the source of truth stays in Neon. Every key starts with the
+	// company, built only by tenantKey() in src/tenant/names.ts
+	// (org:<orgId>:settings), so two companies can never share an entry.
+	// Created with: npx wrangler kv namespace create learn-mcp-step-21[-staging]-tenant-kv
+	"kv_namespaces": [
+		{
+			"binding": "TENANT_KV",
+			"id": "7a9a861da4464be984790117fdacb0f3"
+		}
+	],
+	//
+	// Better Auth's database: users, sessions, OAuth clients and tokens, signing
+	// keys, companies (organizations), memberships with their roles (owner,
+	// manager, staff) and the tenants catalog. D1 holds auth data only. Every
+	// environment has its own, and must: Better Auth encrypts its signing keys
+	// with BETTER_AUTH_SECRET, so two Workers with different secrets can't share
+	// one. Dev uses a LOCAL copy (.wrangler/state) under the staging database's
+	// name, so --local commands never leave your machine. Both start empty: a
+	// new product, new sign-ups. Schema changes are numbered SQL files in
+	// migrations/, applied with:
+	//   npx wrangler d1 migrations apply learn-mcp-step-21-staging-auth --local
+	//   npm run d1:migrate:staging, then npm run d1:migrate:production
+	"d1_databases": [
+		{
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-21-staging-auth",
+			"database_id": "e037c55e-e532-4662-b737-1f4f9c105e30",
+			"migrations_dir": "migrations"
+		}
+	],
+	//
+	// Durable Objects: small state that must be exactly right under concurrent
+	// calls. Neither holds business records.
+	//   UserState (src/state/user-state.ts): one per user per company, named
+	//     org:<orgId>:user:<userId> by userState() from the verified tenant
+	//     context: rate-limit counters, used confirmations and the user's event
+	//     webhook subscriptions.
+	//   CompanyUsage (src/billing/company-usage.ts): one per company, named
+	//     org:<orgId>: its plan copy and this month's usage (self-serve billing).
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "USER_STATE",
+				"class_name": "UserState"
+			},
+			{
+				"name": "COMPANY_USAGE",
+				"class_name": "CompanyUsage"
+			}
+		]
+	},
+	// The classes' "migration", in the declarative form: each is a Durable
+	// Object class with its own SQLite storage. Deleting a class later is done
+	// here too, and deletes every object's data.
+	"exports": {
+		"UserState": {
+			"type": "durable-object",
+			"storage": "sqlite"
+		},
+		"CompanyUsage": {
+			"type": "durable-object",
+			"storage": "sqlite"
+		}
+	},
+	//
+	// Cloudflare Queues: background work in small, independent pieces. This
+	// same Worker is producer and consumer; queue() in src/index.ts routes a
+	// batch by the END of its queue name (src/queues.ts). A queue has exactly ONE
+	// consumer, so every environment (and every step's Worker) needs its own.
+	//   imports  CSV imports of supplier price lists and stock counts (the Queues
+	//            extra; its producer tool and consumer arrive with it).
+	//   events   stock.low, po.approved and delivery.received: tools put a small
+	//            message here once their change is committed; the consumer finds
+	//            subscribers and calls their webhooks (src/events/consumer.ts).
+	"queues": {
+		"producers": [
+			{
+				"binding": "IMPORTS",
+				"queue": "learn-mcp-step-21-staging-imports"
+			},
+			{
+				"binding": "EVENTS",
+				"queue": "learn-mcp-step-21-staging-events"
+			}
+		],
+		"consumers": [
+			{
+				"queue": "learn-mcp-step-21-staging-imports",
+				"max_batch_size": 10,
+				"max_batch_timeout": 5,
+				// A passing failure (Neon waking up, a timeout) is tried again up to 5
+				// more times, then the message waits in the DLQ for a person.
+				"max_retries": 5,
+				"retry_delay": 30,
+				"max_concurrency": 2,
+				"dead_letter_queue": "learn-mcp-step-21-staging-imports-dlq"
+			},
+			{
+				"queue": "learn-mcp-step-21-staging-events",
+				// Up to 20 messages per call, or whatever arrived within 2 seconds:
+				// events should feel prompt. max_retries must match
+				// EVENTS_MAX_RETRIES in src/events/consumer.ts.
+				"max_batch_size": 20,
+				"max_batch_timeout": 2,
+				"max_retries": 5,
+				"retry_delay": 30,
+				"max_concurrency": 5,
+				"dead_letter_queue": "learn-mcp-step-21-staging-events-dlq"
+			}
+		]
+	},
+	//
+	// Cron Triggers: the Worker's scheduled() handler runs once a day at 03:17
+	// UTC to delete events older than 30 days and lapsed webhook subscriptions
+	// (src/events/prune.ts).
+	"triggers": {
+		"crons": ["17 3 * * *"]
+	},
+	//
+	// The deployed environments. Each block repeats every binding (see the top
+	// of this file); the comments above explain what each one is for.
+	"env": {
+		"staging": {
+			"name": "learn-mcp-step-21-staging",
+			"vars": {
+				"BETTER_AUTH_URL": "https://learn-mcp-step-21-staging.osaidfarooqui99.workers.dev"
+			},
+			"secrets": {
+				"required": ["BETTER_AUTH_SECRET", "CONFIRMATION_KEY", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]
+			},
+			// learn-mcp-step-21-staging -> Neon stockroom-inventory, branch staging
+			"hyperdrive": [
+				{ "binding": "HYPERDRIVE", "id": "85efb2249dcc4b4bb9840e54add79d75" },
+				{ "binding": "TENANT_DB_HARBOR", "id": "920148e1097046728922b23b24160113" }
+			],
+			"kv_namespaces": [{ "binding": "TENANT_KV", "id": "7a9a861da4464be984790117fdacb0f3" }],
+			"d1_databases": [
+				{
+					"binding": "AUTH_DB",
+					"database_name": "learn-mcp-step-21-staging-auth",
+					"database_id": "e037c55e-e532-4662-b737-1f4f9c105e30",
+					"migrations_dir": "migrations"
+				}
+			],
+			"durable_objects": {
+				"bindings": [
+					{ "name": "USER_STATE", "class_name": "UserState" },
+					{ "name": "COMPANY_USAGE", "class_name": "CompanyUsage" }
+				]
+			},
+			"exports": {
+				"UserState": { "type": "durable-object", "storage": "sqlite" },
+				"CompanyUsage": { "type": "durable-object", "storage": "sqlite" }
+			},
+			"queues": {
+				"producers": [
+					{ "binding": "IMPORTS", "queue": "learn-mcp-step-21-staging-imports" },
+					{ "binding": "EVENTS", "queue": "learn-mcp-step-21-staging-events" }
+				],
+				"consumers": [
+					{
+						"queue": "learn-mcp-step-21-staging-imports",
+						"max_batch_size": 10,
+						"max_batch_timeout": 5,
+						"max_retries": 5,
+						"retry_delay": 30,
+						"max_concurrency": 2,
+						"dead_letter_queue": "learn-mcp-step-21-staging-imports-dlq"
+					},
+					{
+						"queue": "learn-mcp-step-21-staging-events",
+						"max_batch_size": 20,
+						"max_batch_timeout": 2,
+						"max_retries": 5,
+						"retry_delay": 30,
+						"max_concurrency": 5,
+						"dead_letter_queue": "learn-mcp-step-21-staging-events-dlq"
+					}
+				]
+			},
+			"triggers": { "crons": ["17 3 * * *"] }
+		},
+		"production": {
+			"name": "learn-mcp-step-21",
+			"vars": {
+				"BETTER_AUTH_URL": "https://learn-mcp-step-21.osaidfarooqui99.workers.dev"
+			},
+			"secrets": {
+				"required": ["BETTER_AUTH_SECRET", "CONFIRMATION_KEY", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]
+			},
+			// learn-mcp-step-21 -> Neon stockroom-inventory, branch main (production)
+			"hyperdrive": [
+				{ "binding": "HYPERDRIVE", "id": "10045a304a374effb5dcf818841bf9c6" },
+				{ "binding": "TENANT_DB_HARBOR", "id": "01e73fcbd0894dd095c2197d8bc7cd8c" }
+			],
+			"kv_namespaces": [{ "binding": "TENANT_KV", "id": "1809caa07a5a4d7fae3fd2d5b065641d" }],
+			"d1_databases": [
+				{
+					"binding": "AUTH_DB",
+					"database_name": "learn-mcp-step-21-auth",
+					"database_id": "6d0afc72-05d4-4932-a282-776e1e16c254",
+					"migrations_dir": "migrations"
+				}
+			],
+			"durable_objects": {
+				"bindings": [
+					{ "name": "USER_STATE", "class_name": "UserState" },
+					{ "name": "COMPANY_USAGE", "class_name": "CompanyUsage" }
+				]
+			},
+			"exports": {
+				"UserState": { "type": "durable-object", "storage": "sqlite" },
+				"CompanyUsage": { "type": "durable-object", "storage": "sqlite" }
+			},
+			"queues": {
+				"producers": [
+					{ "binding": "IMPORTS", "queue": "learn-mcp-step-21-imports" },
+					{ "binding": "EVENTS", "queue": "learn-mcp-step-21-events" }
+				],
+				"consumers": [
+					{
+						"queue": "learn-mcp-step-21-imports",
+						"max_batch_size": 10,
+						"max_batch_timeout": 5,
+						"max_retries": 5,
+						"retry_delay": 30,
+						"max_concurrency": 2,
+						"dead_letter_queue": "learn-mcp-step-21-imports-dlq"
+					},
+					{
+						"queue": "learn-mcp-step-21-events",
+						"max_batch_size": 20,
+						"max_batch_timeout": 2,
+						"max_retries": 5,
+						"retry_delay": 30,
+						"max_concurrency": 5,
+						"dead_letter_queue": "learn-mcp-step-21-events-dlq"
+					}
+				]
+			},
+			"triggers": { "crons": ["17 3 * * *"] }
+		}
+	}
+}
