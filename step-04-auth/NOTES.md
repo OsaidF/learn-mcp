@@ -2,7 +2,7 @@
 
 **Live MCP URL:** https://learn-mcp-step-04.osaid-mcpserver.workers.dev/mcp
 
-**Project defence video:** _add the link here_
+**Project defence video:** https://youtu.be/mvpjklYGEHY
 
 Step 3's notes server now requires sign-in. When someone adds the connector in Claude or ChatGPT, they sign in with OAuth. Every call to `/mcp` then carries a token that says who the user is and which company they connected for. Each user sees only their own notes.
 

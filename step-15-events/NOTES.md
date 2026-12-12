@@ -2,6 +2,8 @@
 
 Live server: https://learn-mcp-step-15.osaidfarooqui2016.workers.dev/mcp
 
+Defense: https://youtu.be/MLamnFKvehY
+
 ## Example flow: from an event to a widget or a task
 
 An event is news. What makes it useful is the next step, so every event this server sends carries one suggested follow-up in its `_meta`, under `stockroom/followUp`: the tool to call, its arguments, what the user will see, and whether to ask first. The arguments are built only from fields the payload schema has already checked (a `YYYY-MM-DD` date, a `YYYY-MM` month), never from free text such as a customer's name. The follow-up is a suggestion, not permission: it is an ordinary tool call, checked like any other.

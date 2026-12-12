@@ -85,5 +85,4 @@ The cost is almost all storage, not the model.
 `npm test` passes 243 of 244. The one failure, "stays closed on a reused connection", needs the demo company's rows, which the step-08 branches don't have. It isn't caused by this step.
 
 ## Defence video
-
-(link to be added)
+https://youtu.be/2U3VcNNXcrU

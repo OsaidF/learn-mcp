@@ -4,6 +4,8 @@ Live server: https://learn-mcp-step-18.osaidfarooqui2016.workers.dev/mcp
 
 Staging server: https://learn-mcp-step-18-staging.osaidfarooqui2016.workers.dev/mcp
 
+Defense: https://youtu.be/QoDR1aKtT1w
+
 Step 18 starts from step 17's server with no new tools. It adds what a paying client needs before relying on the server: separate environments, a pipeline that tests before it deploys, versioned releases with rollback, and a manual test plan for every client.
 
 ## Environments
