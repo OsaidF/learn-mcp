@@ -6,6 +6,10 @@ Each entry says what a **client** will notice (tools, widgets, sign-in) separate
 
 ## [Unreleased]
 
+### Operators
+- Fixed two CI test failures (tests only, no server change): the billing tests no longer try to delete `company_plans` rows, which migration 0006 forbids for every role, and the inventory tests give each write-heavy group its own staff and manager, so CI's fast local Postgres doesn't trip the 20-changes-a-minute write limit.
+- **Action:** the `step-21-staging` secret `NEON_OWNER_URL` must point at the staging branch's owner URL (the same database as `NEON_CONNECTOR_URL`); the cross-tenant suite fails when they differ.
+
 ## [1.0.1] - 2026-12-11
 
 ### Clients
