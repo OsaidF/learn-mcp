@@ -4,6 +4,11 @@
 
 Stockroom Inventory is an AI-native inventory and purchasing app for small distributors and retailers. Staff run the stockroom by asking Claude or ChatGPT, and the model picks the screen from their intent.
 
+**Demo Video: https://www.youtube.com/watch?v=qrNq5z2rMGw**
+
+**Project defence link:**
+
+
 ## Client needs (design interview, 2026-12-11)
 
 | Question | Answer | Leads to |
@@ -425,7 +430,3 @@ Full working in [CLIENT.md](CLIENT.md), section 3, and [BILLING.md](BILLING.md).
 ## Which service I'd sell first
 
 I would sell the **weekly reorder, done for you**, not the software. The customer is a small hardware or food distributor with one to five staff, where the owner still does the ordering at night from a spreadsheet. Every Monday by 10 am, Stockroom's AI workers check their stock against their own reorder rules, draft the purchase orders per supplier, and a named person on our side reviews them; the owner only approves in Claude or ChatGPT, and we receive deliveries and reconcile the monthly count the same way. They compare this with the hours they or a buyer spend today, not with a $29 app, so I would price it per result: about **$50 per weekly reorder pack** (roughly $200 a month), starting with a one-month pilot at a fixed price and one agreed measure, such as "no stock-outs of the top 50 items and orders drafted by Monday 10 am". The Stockroom Inventory server is the platform the service runs on, and stays for sale on its own to shops that want to do the work themselves.
-
-## Still to add
-- Demo video link (the script is above)
-- Project defence link

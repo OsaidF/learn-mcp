@@ -31,13 +31,6 @@ Each environment has its own secrets, auth D1, Hyperdrive, KV, queues, Workflow 
 - Production deployed on 2026-12-10 (UTC) as v1.0.0 (version `ec595f68`), with its own secrets. It passes `npm run smoke:production`, and it is the only consumer of its two queues.
 - Practice rollback on staging: v1.0.0 on a 10% canary, promoted, rolled back in about 26 seconds, then rolled forward. It's recorded in RELEASE.md.
 
-## Still to do
-
-- [x] Workers AI token for the second Cloudflare account added; policies (3 documents, 18 passages) and 16 product descriptions loaded into the staging eval company.
-- [ ] Set up the GitHub environments and secrets for CI ([CI-CD.md](CI-CD.md)).
-- [x] Ran [TEST-PLAN.md](TEST-PLAN.md) in claude.ai, Claude Desktop and ChatGPT: every check passed. Screenshots: `claude.png`, `chatgpt.png` (production), plus `claude-staging-server.png` and `staging-checklist-1.png` to `-5.png` (staging).
-- [ ] Production's enterprise retailer still uses step 16's retailer Hyperdrive, because the account is at its 10-config limit.
-
 ## Cross-client test results
 
 | Client | A (5) | B (31) | C (7) | D (8) |
@@ -46,6 +39,3 @@ Each environment has its own secrets, auth D1, Hyperdrive, KV, queues, Workflow 
 | Claude Desktop | 5/5 | 31/31 | 7/7 | 8/8 |
 | ChatGPT | 5/5 | 31/31 | 7/7 | 8/8 |
 
-## Project defence
-
-Video link:
