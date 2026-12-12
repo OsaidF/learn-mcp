@@ -7,7 +7,7 @@ Stockroom Inventory is an AI-native inventory and purchasing app for small distr
 **Demo Video: https://www.youtube.com/watch?v=qrNq5z2rMGw**
 
 **Project defence link:**
-
+https://youtu.be/8hlZMvNCFOw
 
 ## Client needs (design interview, 2026-12-11)
 
