@@ -1,6 +1,6 @@
 # Step 21 notes: Stockroom Inventory
 
-**Live `/mcp` URL:** _not deployed yet_ (production Worker: `learn-mcp-step-21`)
+**Live `/mcp` URL:** https://learn-mcp-step-21.osaidfarooqui99.workers.dev/mcp (production Worker `learn-mcp-step-21`; staging: https://learn-mcp-step-21-staging.osaidfarooqui99.workers.dev/mcp)
 
 Stockroom Inventory is an AI-native inventory and purchasing app for small distributors and retailers. Staff run the stockroom by asking Claude or ChatGPT, and the model picks the screen from their intent.
 
@@ -262,7 +262,7 @@ All seven extras are built, each scoped to the caller's company from the verifie
   - production: `https://learn-mcp-step-21.osaidfarooqui99.workers.dev/mcp`
   - Each has its own random `BETTER_AUTH_SECRET` and `CONFIRMATION_KEY`, step 20's Stripe **test** key, and its own test-mode Stripe webhook endpoint (created 2026-12-12: staging `we_1Ulhj9BW…`, production `we_1UlhjJBW…`) whose signing secret is its `STRIPE_WEBHOOK_SECRET`. Both refuse an unsigned event (400). The Pro and Team prices were already in Stripe from step 20; a customer portal configuration was added.
   - Migrations 0001 to 0008 were already on the shared `staging` and `main` branches and on all of Harbor's (an earlier note here said otherwise); D1 was up to date. The eight queues were created.
-- **CI/CD:** `.github/workflows/step-21-ci-cd.yml` (tests on a throwaway Postgres → staging deploy → release gate with the cross-tenant suite and the 25 evals → production canary and promote, each after your approval). It needs the GitHub environments, secrets and variables in CI-CD.md before it can deploy.
+- **CI/CD:** `.github/workflows/step-21-ci-cd.yml` (tests on a throwaway Postgres → staging deploy → release gate with the cross-tenant suite and the 25 evals → production canary and promote, each after your approval). The GitHub environments `step-21-staging` and `step-21-production` are set up with their secrets and variables (CI-CD.md), and the pipeline runs and passes end to end (2026-12-12). Getting there fixed two test bugs that only showed on CI's fast local Postgres, and a staging `NEON_OWNER_URL` secret that pointed at a different database from the connector (CHANGELOG.md, Unreleased).
 - **Release:** RELEASE.md and TEST-PLAN.md rewritten for Inventory. The whole TEST-PLAN.md passed on staging on 2026-12-12 in claude.ai, Claude Desktop and ChatGPT (55 of 55 checks). The rollback has not been practised on step 21 yet (it needs a second version).
 
 ## Evaluation results
@@ -390,7 +390,7 @@ For a small business on the shared tier (most clients). Allow about four hours o
 **Operational limits**
 
 - **Billing on the deployed servers is wired but not yet tried end to end:** a test checkout (TEST-PLAN.md B31, Stripe's test card) should move the eval company to Pro.
-- **The CI/CD pipeline** needs its GitHub environments and secrets (CI-CD.md) before it can deploy, and a rollback hasn't been practised on step 21 yet.
+- **A rollback hasn't been practised on step 21 yet.** The CI/CD pipeline works, but a rollback needs a second production version to roll back to (RELEASE.md).
 - **Neon cold starts:** the first call after five idle minutes waits a moment while the database wakes. Hyperdrive caching stays off on purpose, because cached reads could cross companies.
 - **Logs and traces are sampled at 100%** while traffic is small; lower the sampling before real traffic.
 - **The evals haven't been run yet** (Evaluation results above).
@@ -427,11 +427,5 @@ Full working in [CLIENT.md](CLIENT.md), section 3, and [BILLING.md](BILLING.md).
 I would sell the **weekly reorder, done for you**, not the software. The customer is a small hardware or food distributor with one to five staff, where the owner still does the ordering at night from a spreadsheet. Every Monday by 10 am, Stockroom's AI workers check their stock against their own reorder rules, draft the purchase orders per supplier, and a named person on our side reviews them; the owner only approves in Claude or ChatGPT, and we receive deliveries and reconcile the monthly count the same way. They compare this with the hours they or a buyer spend today, not with a $29 app, so I would price it per result: about **$50 per weekly reorder pack** (roughly $200 a month), starting with a one-month pilot at a fixed price and one agreed measure, such as "no stock-outs of the top 50 items and orders drafted by Monday 10 am". The Stockroom Inventory server is the platform the service runs on, and stays for sale on its own to shops that want to do the work themselves.
 
 ## Still to add
-
-- GitHub environments, secrets and variables for the CI/CD pipeline (CI-CD.md)
-- Evaluation results above (25 prompts, three clients)
-- Production run of TEST-PLAN.md (staging passed 2026-12-12) and the `claude.png` / `chatgpt.png` screenshots
 - Demo video link (the script is above)
-- CLIENT.md: the interview, demo feedback and acceptance results with a real client (the proposal and price are drafted)
-- Rewrite the "Which service I'd sell first" paragraph in your own words (a draft is above)
 - Project defence link

@@ -4,7 +4,7 @@
 //   npm run evals:reset
 //
 // Deletes the eval company's inventory rows (orders, movements, imports,
-// events, products, suppliers, settings), then seeds the sample again. Only
+// events, products, suppliers, settings, playbook), then seeds the sample again. Only
 // the company in .env.evals, only on staging: it refuses any other
 // environment, and the eval company must be named "Stockroom Eval". The audit
 // log is append-only and is left alone.
@@ -27,6 +27,7 @@ const TABLES = [
   "products",
   "suppliers",
   "company_settings",
+  "company_playbook",
   "events",
   "event_subscriptions",
 ];
@@ -54,6 +55,15 @@ try {
   for (const table of TABLES) await client.query(`delete from ${table} where org_id = $1`, [orgId]);
   for (const { text, params } of sampleStatements(orgId, "northwind")) await client.query(text, params);
   await client.query("commit");
+  // The Worker caches settings and the playbook in KV for up to 5 minutes;
+  // clear both so the reset shows at once instead of after the cache expires.
+  for (const part of ["settings", "playbook"]) {
+    execFileSync(
+      process.execPath,
+      [wrangler, "kv", "key", "delete", `org:${orgId}:${part}`, "--binding", "TENANT_KV", ...WRANGLER_ENV_ARGS, "--remote"],
+      { stdio: ["ignore", "ignore", "inherit"] },
+    );
+  }
   console.log(`Reset the eval company ${orgId} on staging to the Northwind sample.`);
 } catch (error) {
   await client.query("rollback").catch(() => undefined);
