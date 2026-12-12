@@ -27,6 +27,20 @@ afterAll(async () => {
   if (hasDatabase && owner) await removeCompanies([owner.orgId]);
 });
 
+/**
+ * New staff and manager logins in the same company, for a group of tests.
+ * Each person may make 20 changes a minute (the write rate limit), and against
+ * CI's local Postgres one pair would pass that well inside the minute, so
+ * each group that writes a lot gets its own pair. The company and its data
+ * stay the same.
+ */
+function freshColleagues() {
+  beforeAll(async () => {
+    if (!hasDatabase) return;
+    [staff, manager] = await Promise.all([colleague(owner, "staff"), colleague(owner, "manager")]);
+  });
+}
+
 describe.skipIf(!hasDatabase)("reading stock and suppliers", () => {
   it("list_stock shows every product, low ones first, and pages", async () => {
     const all = data(await callTool(staff.accessToken, "list_stock", { page_size: 3 }));
@@ -142,6 +156,8 @@ describe.skipIf(!hasDatabase)("a purchase order from draft to received", () => {
 });
 
 describe.skipIf(!hasDatabase)("the stock ledger", () => {
+  freshColleagues();
+
   it("records a sale once per key, and refuses the key for a different movement", async () => {
     const key = crypto.randomUUID();
     const sale = { sku: "SWITCH-1G", qty_delta: -2, reason: "sale", idempotency_key: key };
@@ -176,6 +192,8 @@ describe.skipIf(!hasDatabase)("the stock ledger", () => {
 });
 
 describe.skipIf(!hasDatabase)("the catalog", () => {
+  freshColleagues();
+
   it("only managers change products and suppliers", async () => {
     expect(text(await callTool(staff.accessToken, "upsert_product", { sku: "NEW-1", name: "New thing" }))).toMatch(/^Forbidden/);
     expect(text(await callTool(staff.accessToken, "upsert_supplier", { name: "New Supplier" }))).toMatch(/^Forbidden/);
@@ -214,6 +232,8 @@ describe.skipIf(!hasDatabase)("the catalog", () => {
 });
 
 describe.skipIf(!hasDatabase)("the screens' data", () => {
+  freshColleagues();
+
   it("the PO card offers each person only the actions their role allows now", async () => {
     const po = String(data(await callTool(staff.accessToken, "create_purchase_order", { supplier: "Atlas Fasteners", lines: [{ sku: "BOLT-M8-50", qty: 10 }] })).po_number);
     expect(data(await callTool(staff.accessToken, "get_purchase_order", { po_number: po })).actions).toEqual(["submit"]);

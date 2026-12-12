@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { companyUsage } from "../src/billing/company-usage-stub";
 import { PLANS } from "../src/billing/plans";
 import { asOwner, hasDatabase, ownerRows } from "./db";
@@ -104,21 +104,14 @@ describe("the plan check on every call", () => {
 
 // --- with Neon ------------------------------------------------------------------
 
-const orgs: string[] = [];
-afterAll(async () => {
-  if (!hasDatabase || orgs.length === 0) return;
-  await asOwner(
-    ["company_plans"].map((table) => ({
-      text: `delete from ${table} where org_id = any($1::text[])`,
-      params: [orgs],
-    })),
-  );
-});
+// No cleanup here: migration 0006 revokes DELETE on company_plans from every
+// role, the owner too (billing records are never deleted), so a delete would
+// fail with "permission denied". Each test company has its own random ID, so
+// the one plan row it leaves behind can't affect another test.
 
 describe.skipIf(!hasDatabase)("the plan from Neon", () => {
   it("reads a new company's plan from Neon the first time (no row: Free), then only from its Durable Object", async () => {
     const who = await connect({ plan: null });
-    orgs.push(who.orgId);
     const plan = await callTool(who.accessToken, "get_my_plan");
     expect(plan.isError, plan.content[0]?.text).toBeFalsy();
     expect(plan.structuredContent).toMatchObject({ plan: "free", status: "active" });
